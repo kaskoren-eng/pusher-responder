@@ -1,0 +1,9 @@
+pusher_config.json
+pusher_config.json.save
+facebook_cookies.json
+state.json
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
