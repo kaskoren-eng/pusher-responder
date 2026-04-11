@@ -107,24 +107,12 @@ def post_comment_and_dm(
 
 
 def _ensure_group_membership(page, post_url: str):
-    """Navigate to the group page and join if not already a member."""
-    match = re.search(r"facebook\.com/(groups/[^/]+)", post_url)
-    if not match:
-        return
-
-    group_url = f"https://www.facebook.com/{match.group(1)}/"
-
-    print(f"[Facebook] Checking group membership: {group_url}")
-    page.goto(group_url, wait_until="domcontentloaded", timeout=30000)
-    _human_delay(3, 5)
-
-    # Look for a Join Group button
+    """Check for a Join Group button on the current post page and click it if present."""
     join_selectors = [
         "[aria-label='Join group']",
         "[aria-label='הצטרף לקבוצה']",
         "div[role='button']:has-text('Join group')",
         "div[role='button']:has-text('הצטרף לקבוצה')",
-        "div[role='button']:has-text('Join')",
     ]
 
     for selector in join_selectors:
@@ -133,17 +121,15 @@ def _ensure_group_membership(page, post_url: str):
             if btn:
                 print("[Facebook] Not a member — joining group...")
                 btn.click()
-                _human_delay(3, 5)
-                print("[Facebook] ✅ Join request sent")
-                break
+                _human_delay(4, 6)
+                print("[Facebook] ✅ Join request sent — reloading post...")
+                page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
+                _human_delay(4, 6)
+                return
         except Exception:
             continue
-    else:
-        print("[Facebook] Already a member or group is private")
 
-    # Navigate back to the post
-    page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
-    _human_delay(4, 6)
+    print("[Facebook] Already a member or no join button found")
 
 
 def _dismiss_overlays(page):
@@ -170,7 +156,7 @@ def _post_comment(page, comment_text: str) -> bool:
         # Click the Comment button first to activate the input
         try:
             comment_btn = page.locator("[aria-label='Comment'], [aria-label='תגובה']").first
-            comment_btn.click(timeout=5000)
+            comment_btn.click(timeout=5000, no_wait_after=True)
             _human_delay(1, 2)
         except Exception:
             pass
@@ -199,7 +185,7 @@ def _post_comment(page, comment_text: str) -> bool:
 
         comment_box.click()
         _human_delay(0.5, 1.5)
-        _type_humanly(page, comment_text)
+        comment_box.type(comment_text, delay=random.randint(40, 100))
         _human_delay(1, 2)
 
         # Press Enter to submit

@@ -83,7 +83,7 @@ def handle_post(data):
         post_url=post_link,
         comment_text=response["comment"],
         dm_text=dm_text,
-        headless=True
+        headless=False
     )
 
     if result["comment_posted"]:
