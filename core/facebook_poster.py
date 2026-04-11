@@ -59,6 +59,9 @@ def post_comment_and_dm(
             _human_delay(1, 2)
 
 
+            # Join the group first, then navigate to the post
+            _join_group_from_url(page, post_url)
+
             # Navigate to the post
             print(f"[Facebook] Opening post: {post_url[:80]}...")
             page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
@@ -69,12 +72,11 @@ def post_comment_and_dm(
                 screenshot_path = "/tmp/fb_block_screenshot.png"
                 page.screenshot(path=screenshot_path)
                 print(f"[Facebook] Block detected — URL: {page.url}")
-                print(f"[Facebook] Screenshot saved to {screenshot_path}")
                 result["error"] = "Facebook security check detected — stopping"
                 browser.close()
                 return result
 
-            # Ensure we are a member of the group before commenting
+            # Check for join button on the post page itself
             _ensure_group_membership(page, post_url)
 
             # Dismiss any overlays (cookie banners, popups)
@@ -104,6 +106,40 @@ def post_comment_and_dm(
 
     return result
 
+
+
+def _join_group_from_url(page, post_url: str):
+    """Navigate to the group page and click Join if not a member."""
+    match = re.search(r"facebook\.com/(groups/[^/]+)", post_url)
+    if not match:
+        return
+
+    group_url = f"https://www.facebook.com/{match.group(1)}/"
+    print(f"[Facebook] Navigating to group to join: {group_url}")
+    page.goto(group_url, wait_until="domcontentloaded", timeout=30000)
+    _human_delay(3, 5)
+
+    join_selectors = [
+        "[aria-label='Join group']",
+        "[aria-label='הצטרף לקבוצה']",
+        "div[role='button']:has-text('Join group')",
+        "div[role='button']:has-text('הצטרף לקבוצה')",
+        "div[role='button']:has-text('Join')",
+    ]
+
+    for selector in join_selectors:
+        try:
+            btn = page.query_selector(selector)
+            if btn:
+                print("[Facebook] Joining group...")
+                btn.click()
+                _human_delay(4, 6)
+                print("[Facebook] ✅ Join request sent")
+                return
+        except Exception:
+            continue
+
+    print("[Facebook] Already a member or private group")
 
 
 def _ensure_group_membership(page, post_url: str):
@@ -151,44 +187,45 @@ def _dismiss_overlays(page):
 
 
 def _post_comment(page, comment_text: str) -> bool:
-    """Find the comment box and type the comment."""
+    """Find the comment box on the post and type the full comment as one message."""
     try:
-        # Click the Comment button first to activate the input
-        try:
-            comment_btn = page.locator("[aria-label='Comment'], [aria-label='תגובה']").first
-            comment_btn.click(timeout=5000, no_wait_after=True)
-            _human_delay(1, 2)
-        except Exception:
-            pass
+        # Replace newlines with spaces — Enter submits in Facebook
+        comment_text = comment_text.replace("\n", " ").strip()
 
+        # Look for the comment box specifically on the post (not the feed "What's on your mind")
+        # Use specific selectors first, fall back to broader ones
         selectors = [
             "[aria-label='Write a comment…']",
             "[aria-label='Write a comment']",
-            "[aria-label*='comment']",
+            "[aria-label*='Write a comment']",
+            "[aria-label*='Answer']",
             "[aria-label*='תגובה']",
-            "div[role='textbox']",
-            "[data-testid='UFI2CommentBox/input']",
         ]
 
         comment_box = None
         for selector in selectors:
             try:
-                comment_box = page.wait_for_selector(selector, timeout=5000)
-                if comment_box:
+                elements = page.query_selector_all(selector)
+                # Pick the last matching element — more likely the post's comment box
+                if elements:
+                    comment_box = elements[-1]
                     break
-            except PlaywrightTimeout:
+            except Exception:
                 continue
 
         if not comment_box:
             print("[Facebook] Comment box not found")
+            page.screenshot(path="/tmp/fb_no_comment_box.png")
             return False
 
+        comment_box.scroll_into_view_if_needed()
+        _human_delay(0.5, 1)
         comment_box.click()
         _human_delay(0.5, 1.5)
         comment_box.type(comment_text, delay=random.randint(40, 100))
         _human_delay(1, 2)
 
-        # Press Enter to submit
+        # Press Enter to submit the single comment
         page.keyboard.press("Enter")
         _human_delay(2, 4)
 
