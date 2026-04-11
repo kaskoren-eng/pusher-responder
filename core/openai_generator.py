@@ -1,52 +1,48 @@
 #!/usr/bin/env python3
 """
-Generates Facebook comments and DMs using a configured OpenAI Assistant.
+Generates Facebook comments and DMs using OpenAI chat completions.
+System prompt is loaded from prompts/system_prompt.txt.
 """
 
-import time
+import os
 from openai import OpenAI
 
-ASSISTANT_ID = "asst_YOUR_ASSISTANT_ID_HERE"
+PROMPTS_DIR = os.path.join(os.path.dirname(__file__), "..", "prompts")
+
+
+def _load_prompt(filename: str) -> str:
+    path = os.path.join(PROMPTS_DIR, filename)
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read().strip()
 
 
 def generate_response(post_content: str, api_key: str) -> dict:
     """
-    Send post content to the configured OpenAI Assistant and return comment + DM.
+    Send post content to OpenAI and return comment + DM.
 
     Returns:
         {"comment": "...", "dm": "..."}
     """
     client = OpenAI(api_key=api_key)
 
-    thread = client.beta.threads.create()
+    system_prompt = _load_prompt("system_prompt.txt")
 
-    client.beta.threads.messages.create(
-        thread_id=thread.id,
-        role="user",
-        content=post_content
+    response = client.chat.completions.create(
+        model="gpt-4o",
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": post_content}
+        ],
+        temperature=0.85,
+        max_tokens=500
     )
 
-    run = client.beta.threads.runs.create(
-        thread_id=thread.id,
-        assistant_id=ASSISTANT_ID
-    )
-
-    # Poll until complete
-    while run.status in ("queued", "in_progress"):
-        time.sleep(1)
-        run = client.beta.threads.runs.retrieve(thread_id=thread.id, run_id=run.id)
-
-    if run.status != "completed":
-        raise RuntimeError(f"Assistant run failed with status: {run.status}")
-
-    messages = client.beta.threads.messages.list(thread_id=thread.id, order="desc")
-    raw = messages.data[0].content[0].text.value.strip()
-
+    raw = response.choices[0].message.content.strip()
     return _parse_response(raw)
 
 
 def _parse_response(raw: str) -> dict:
-    """Parse the COMMENT / DM format from assistant output."""
+    """Parse the COMMENT / DM format from the response."""
     if "COMMENT:" in raw and "DM:" in raw:
         parts = raw.split("DM:")
         comment = parts[0].replace("COMMENT:", "").strip()
