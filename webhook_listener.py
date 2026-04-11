@@ -9,13 +9,12 @@ import os
 import sys
 import threading
 
-# Add scripts directory to path
-sys.path.insert(0, os.path.expanduser("~/.openclaw/skills/pusher-responder/scripts"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "core"))
 
 from openai_generator import generate_response
 from facebook_poster import post_comment_and_dm
 
-CONFIG_PATH = os.path.expanduser("~/.openclaw/skills/pusher-responder/pusher_config.json")
+CONFIG_PATH = os.path.join(os.path.dirname(__file__), "pusher_config.json")
 
 app = Flask(__name__)
 
@@ -67,8 +66,11 @@ def handle_post(data):
         post_url=post_link,
         comment_text=response["comment"],
         dm_text=response["dm"],
-        cookies_path=config["facebook_cookies_path"],
-        headless=True
+        cookies_path=config.get("facebook_cookies_path", ""),
+        headless=True,
+        expected_profile_name=config.get("facebook_profile_name", ""),
+        fb_email=config.get("facebook_email", ""),
+        fb_password=config.get("facebook_password", "")
     )
 
     print(f"[Agent] Comment posted: {result['comment_posted']}")
