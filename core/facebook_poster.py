@@ -57,6 +57,7 @@ def post_comment_and_dm(
             print("[Facebook] Loading saved session...")
             _human_delay(1, 2)
 
+
             # Navigate to the post
             print(f"[Facebook] Opening post: {post_url[:80]}...")
             page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
@@ -72,13 +73,19 @@ def post_comment_and_dm(
                 browser.close()
                 return result
 
+            # Dismiss any overlays (cookie banners, popups)
+            _dismiss_overlays(page)
+
+            # Screenshot before commenting for debugging
+            page.screenshot(path="/tmp/fb_before_comment.png")
+
             # --- POST COMMENT ---
             comment_posted = _post_comment(page, comment_text)
             result["comment_posted"] = comment_posted
             _human_delay(3, 8)
 
             # --- SEND DM ---
-            if comment_posted:
+            if comment_posted and dm_text:
                 dm_sent = _send_dm(page, dm_text)
                 result["dm_sent"] = dm_sent
 
@@ -95,15 +102,42 @@ def post_comment_and_dm(
 
 
 
+def _dismiss_overlays(page):
+    """Dismiss cookie banners, popups, or any overlays blocking interaction."""
+    dismiss_selectors = [
+        "[aria-label='Close']",
+        "[aria-label='סגור']",
+        "div[role='dialog'] [aria-label='Close']",
+        "[data-testid='cookie-policy-manage-dialog-accept-button']",
+    ]
+    for selector in dismiss_selectors:
+        try:
+            btn = page.query_selector(selector)
+            if btn:
+                btn.click()
+                _human_delay(0.5, 1)
+        except Exception:
+            continue
+
+
 def _post_comment(page, comment_text: str) -> bool:
     """Find the comment box and type the comment."""
     try:
-        # Facebook comment box selectors (may need updating)
+        # Click the Comment button first to activate the input
+        try:
+            comment_btn = page.locator("[aria-label='Comment'], [aria-label='תגובה']").first
+            comment_btn.click(timeout=5000)
+            _human_delay(1, 2)
+        except Exception:
+            pass
+
         selectors = [
             "[aria-label='Write a comment…']",
             "[aria-label='Write a comment']",
+            "[aria-label*='comment']",
+            "[aria-label*='תגובה']",
+            "div[role='textbox']",
             "[data-testid='UFI2CommentBox/input']",
-            "div[role='textbox'][aria-label*='comment']",
         ]
 
         comment_box = None
@@ -213,15 +247,9 @@ def _send_dm(page, dm_text: str) -> bool:
 
 def _check_for_block(page) -> bool:
     """Check if Facebook is showing a security challenge or block."""
-    blocked_signals = [
-        "checkpoint",
-        "You can't use this feature right now",
-        "We've temporarily blocked",
-        "unusual activity",
-    ]
+    blocked_urls = ["checkpoint", "two_step_verification", "login"]
     try:
-        content = page.content().lower()
-        return any(signal.lower() in content for signal in blocked_signals)
+        return any(signal in page.url.lower() for signal in blocked_urls)
     except Exception:
         return False
 
