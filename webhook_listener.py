@@ -53,8 +53,11 @@ def handle_post(data):
         print(f"[Agent] OpenAI error: {e}")
         return
 
+    if response["comment"].strip() == "NO_RESPONSE":
+        print("[Agent] Post not relevant — skipping")
+        return
+
     print(f"[Agent] Comment: {response['comment'][:100]}...")
-    print(f"[Agent] DM: {response['dm'][:100]}...")
 
     # Post to Facebook
     print("[Agent] Opening Facebook post...")
