@@ -5,6 +5,7 @@ Uses a saved browser session (run setup_session.py once to create it).
 """
 
 import os
+import re
 import time
 import random
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
@@ -73,6 +74,9 @@ def post_comment_and_dm(
                 browser.close()
                 return result
 
+            # Ensure we are a member of the group before commenting
+            _ensure_group_membership(page, post_url)
+
             # Dismiss any overlays (cookie banners, popups)
             _dismiss_overlays(page)
 
@@ -100,6 +104,46 @@ def post_comment_and_dm(
 
     return result
 
+
+
+def _ensure_group_membership(page, post_url: str):
+    """Navigate to the group page and join if not already a member."""
+    match = re.search(r"facebook\.com/(groups/[^/]+)", post_url)
+    if not match:
+        return
+
+    group_url = f"https://www.facebook.com/{match.group(1)}/"
+
+    print(f"[Facebook] Checking group membership: {group_url}")
+    page.goto(group_url, wait_until="domcontentloaded", timeout=30000)
+    _human_delay(3, 5)
+
+    # Look for a Join Group button
+    join_selectors = [
+        "[aria-label='Join group']",
+        "[aria-label='הצטרף לקבוצה']",
+        "div[role='button']:has-text('Join group')",
+        "div[role='button']:has-text('הצטרף לקבוצה')",
+        "div[role='button']:has-text('Join')",
+    ]
+
+    for selector in join_selectors:
+        try:
+            btn = page.query_selector(selector)
+            if btn:
+                print("[Facebook] Not a member — joining group...")
+                btn.click()
+                _human_delay(3, 5)
+                print("[Facebook] ✅ Join request sent")
+                break
+        except Exception:
+            continue
+    else:
+        print("[Facebook] Already a member or group is private")
+
+    # Navigate back to the post
+    page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
+    _human_delay(4, 6)
 
 
 def _dismiss_overlays(page):
