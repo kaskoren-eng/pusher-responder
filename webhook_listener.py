@@ -28,15 +28,18 @@ def handle_post(data):
     """Process a post and respond on Facebook."""
     config = load_config()
 
-    post_content = data.get("post_content", "")
-    post_link = data.get("post_link", "")
-    prompts = data.get("prompts", "")
+    post_link = data.get("url", "")
+    post_content = data.get("description", "")
+    author_name = data.get("author_name", "")
+    group_name = data.get("group_name", "")
+    posted_at = data.get("posted_at", "")
 
     if not post_content or not post_link:
-        print("[Agent] Missing post_content or post_link - skipping")
+        print("[Agent] Missing url or description - skipping")
         return
 
     print(f"\n[Agent] New post received")
+    print(f"[Agent] Author: {author_name} | Group: {group_name} | Posted: {posted_at}")
     print(f"[Agent] Content: {post_content[:100]}...")
 
     # Generate response
@@ -44,7 +47,7 @@ def handle_post(data):
     try:
         response = generate_response(
             post_content=post_content,
-            business_prompts=prompts,
+            business_prompts=config.get("business_prompts", ""),
             business_name=config.get("business_name", ""),
             business_description=config.get("business_description", ""),
             contact_link=config.get("contact_link", ""),
