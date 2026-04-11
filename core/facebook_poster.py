@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """
 Opens Facebook posts via Playwright and posts comments + DMs.
-Authenticates via email and password login.
+Uses a saved browser session (run setup_session.py once to create it).
 """
 
+import os
 import time
 import random
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+
+SESSION_PATH = os.path.join(os.path.dirname(__file__), "..", "facebook_session.json")
 
 
 def post_comment_and_dm(
     post_url: str,
     comment_text: str,
     dm_text: str,
-    headless: bool = True,
-    fb_email: str = "",
-    fb_password: str = ""
+    headless: bool = True
 ) -> dict:
     """
     Opens the Facebook post, posts a comment, then sends a DM to the author.
@@ -24,6 +25,10 @@ def post_comment_and_dm(
         {"success": bool, "comment_posted": bool, "dm_sent": bool, "error": str}
     """
     result = {"success": False, "comment_posted": False, "dm_sent": False, "error": ""}
+
+    if not os.path.exists(SESSION_PATH):
+        result["error"] = "No session found — run setup_session.py first"
+        return result
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -34,6 +39,7 @@ def post_comment_and_dm(
             ]
         )
         context = browser.new_context(
+            storage_state=SESSION_PATH,
             viewport={"width": 1280, "height": 800},
             user_agent=(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -48,20 +54,8 @@ def post_comment_and_dm(
         page = context.new_page()
 
         try:
-            # Always log in fresh to ensure the correct profile is active
-            if not fb_email or not fb_password:
-                result["error"] = "No Facebook credentials configured"
-                browser.close()
-                return result
-
-            print("[Facebook] Logging in as Ivgenia Eidelman...")
-            logged_in = _login(page, fb_email, fb_password)
-            if not logged_in:
-                result["error"] = "Login failed — check credentials"
-                browser.close()
-                return result
-
-            _human_delay(1, 3)
+            print("[Facebook] Loading saved session...")
+            _human_delay(1, 2)
 
             # Navigate to the post
             print(f"[Facebook] Opening post: {post_url[:80]}...")
@@ -99,79 +93,6 @@ def post_comment_and_dm(
 
     return result
 
-
-def _login(page, email: str, password: str) -> bool:
-    """Log into Facebook with email and password."""
-    try:
-        page.goto("https://www.facebook.com/login", wait_until="domcontentloaded", timeout=30000)
-        _human_delay(3, 5)
-
-        # Screenshot to debug what's on the page
-        page.screenshot(path="/tmp/fb_login_page.png")
-        print(f"[Facebook] Login page loaded — URL: {page.url}")
-
-        # Try multiple selectors for the email field
-        email_field = None
-        for selector in ["#email", "input[name='email']", "input[type='email']", "input[autocomplete='email']"]:
-            try:
-                email_field = page.wait_for_selector(selector, timeout=5000)
-                if email_field:
-                    print(f"[Facebook] Email field found with selector: {selector}")
-                    break
-            except Exception:
-                continue
-
-        if not email_field:
-            page.screenshot(path="/tmp/fb_login_page.png")
-            print("[Facebook] Email field not found — screenshot saved")
-            return False
-
-        email_field.click()
-        _human_delay(0.3, 0.7)
-        _type_humanly(page, email)
-        _human_delay(0.5, 1)
-
-        # Try multiple selectors for the password field
-        pass_field = None
-        for selector in ["#pass", "input[name='pass']", "input[type='password']"]:
-            try:
-                pass_field = page.wait_for_selector(selector, timeout=5000)
-                if pass_field:
-                    break
-            except Exception:
-                continue
-
-        if not pass_field:
-            print("[Facebook] Password field not found")
-            return False
-
-        pass_field.click()
-        _human_delay(0.3, 0.7)
-        _type_humanly(page, password)
-        _human_delay(0.5, 1)
-
-        # Submit login by pressing Enter and wait for navigation away from login page
-        print("[Facebook] Submitting login...")
-        page.keyboard.press("Enter")
-
-        try:
-            page.wait_for_url(lambda url: "login" not in url, timeout=20000)
-        except Exception:
-            pass
-
-        _human_delay(3, 5)
-        page.screenshot(path="/tmp/fb_after_login.png")
-        print(f"[Facebook] After login URL: {page.url}")
-
-        if "login" in page.url.lower():
-            print("[Facebook] Login failed — still on login page")
-            return False
-
-        print("[Facebook] ✅ Login successful")
-        return True
-    except Exception as e:
-        print(f"[Facebook] Login error: {e}")
-        return False
 
 
 def _post_comment(page, comment_text: str) -> bool:

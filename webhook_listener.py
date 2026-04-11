@@ -65,9 +65,7 @@ def handle_post(data):
         post_url=post_link,
         comment_text=response["comment"],
         dm_text=response["dm"],
-        headless=True,
-        fb_email=config.get("facebook_email", ""),
-        fb_password=config.get("facebook_password", "")
+        headless=True
     )
 
     print(f"[Agent] Comment posted: {result['comment_posted']}")

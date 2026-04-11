@@ -1,1 +1,6 @@
-__pycache__/\n*.pyc\npusher_config.json\n*.json.save\n.env
+__pycache__/
+*.pyc
+pusher_config.json
+facebook_session.json
+*.json.save
+.env
