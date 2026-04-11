@@ -1,96 +1,57 @@
 #!/usr/bin/env python3
 """
-Generates personalized Facebook comments and DMs using OpenAI.
+Generates Facebook comments and DMs using a configured OpenAI Assistant.
 """
 
+import time
 from openai import OpenAI
 
+ASSISTANT_ID = "asst_YOUR_ASSISTANT_ID_HERE"
 
-def generate_response(
-    post_content: str,
-    business_prompts: str,
-    business_name: str,
-    business_description: str,
-    contact_link: str,
-    tone: str,
-    language: str,
-    api_key: str,
-    model: str = "gpt-5-mini"
-) -> dict:
+
+def generate_response(post_content: str, api_key: str) -> dict:
     """
-    Generate a public comment and a private DM for a Facebook post.
-    
+    Send post content to the configured OpenAI Assistant and return comment + DM.
+
     Returns:
-        {
-            "comment": "...",  # public post comment
-            "dm": "..."        # private direct message
-        }
+        {"comment": "...", "dm": "..."}
     """
     client = OpenAI(api_key=api_key)
 
-    system_prompt = f"""
-You are responding on behalf of a business owner on Facebook.
+    thread = client.beta.threads.create()
 
-Business context:
-{business_prompts if business_prompts else f"Business: {business_name}. {business_description}"}
-
-Your job:
-1. Write a SHORT public comment (2-4 sentences) that:
-   - References something specific from the post (shows you read it)
-   - Positions the business as a relevant solution
-   - Sounds human and {tone}, NOT like a bot or ad
-   - Does NOT include the contact link (save that for DM)
-   - Language: {language}
-
-2. Write a warm private DM (3-5 sentences) that:
-   - Opens personally, mentions what they're looking for
-   - Briefly explains how the business can help
-   - Ends with the contact link: {contact_link}
-   - Sounds like a real person reaching out, not a sales pitch
-   - Language: {language}
-
-Return your response in this exact format:
-COMMENT:
-<public comment here>
-
-DM:
-<private message here>
-"""
-
-    user_prompt = f"""
-Post content:
-{post_content}
-
-Generate the comment and DM now.
-"""
-
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-      # slight variation to avoid repetitive patterns
-        max_completion_tokens=500
+    client.beta.threads.messages.create(
+        thread_id=thread.id,
+        role="user",
+        content=post_content
     )
 
-    raw = response.choices[0].message.content.strip()
+    run = client.beta.threads.runs.create(
+        thread_id=thread.id,
+        assistant_id=ASSISTANT_ID
+    )
+
+    # Poll until complete
+    while run.status in ("queued", "in_progress"):
+        time.sleep(1)
+        run = client.beta.threads.runs.retrieve(thread_id=thread.id, run_id=run.id)
+
+    if run.status != "completed":
+        raise RuntimeError(f"Assistant run failed with status: {run.status}")
+
+    messages = client.beta.threads.messages.list(thread_id=thread.id, order="desc")
+    raw = messages.data[0].content[0].text.value.strip()
+
     return _parse_response(raw)
 
 
 def _parse_response(raw: str) -> dict:
-    """Parse the COMMENT / DM format from OpenAI output."""
-    comment = ""
-    dm = ""
-
+    """Parse the COMMENT / DM format from assistant output."""
     if "COMMENT:" in raw and "DM:" in raw:
         parts = raw.split("DM:")
-        comment_part = parts[0].replace("COMMENT:", "").strip()
-        dm_part = parts[1].strip()
-        comment = comment_part
-        dm = dm_part
+        comment = parts[0].replace("COMMENT:", "").strip()
+        dm = parts[1].strip()
     else:
-        # Fallback: use entire response as comment
         comment = raw
         dm = raw
 

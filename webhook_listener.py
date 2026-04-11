@@ -47,14 +47,7 @@ def handle_post(data):
     try:
         response = generate_response(
             post_content=post_content,
-            business_prompts=config.get("business_prompts", ""),
-            business_name=config.get("business_name", ""),
-            business_description=config.get("business_description", ""),
-            contact_link=config.get("contact_link", ""),
-            tone=config.get("response_tone", "professional"),
-            language=config.get("language", "Hebrew"),
-            api_key=config["openai_api_key"],
-            model=config.get("openai_model", "gpt-4o")
+            api_key=config["openai_api_key"]
         )
     except Exception as e:
         print(f"[Agent] OpenAI error: {e}")
@@ -69,9 +62,7 @@ def handle_post(data):
         post_url=post_link,
         comment_text=response["comment"],
         dm_text=response["dm"],
-        cookies_path=config.get("facebook_cookies_path", ""),
         headless=True,
-        expected_profile_name=config.get("facebook_profile_name", ""),
         fb_email=config.get("facebook_email", ""),
         fb_password=config.get("facebook_password", "")
     )

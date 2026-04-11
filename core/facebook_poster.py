@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
 """
 Opens Facebook posts via Playwright and posts comments + DMs.
-Uses saved browser cookies to authenticate as the client.
+Authenticates via email and password login.
 """
 
-import json
 import time
 import random
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
-
-
-def load_cookies(cookies_path: str) -> list:
-    with open(cookies_path, "r") as f:
-        return json.load(f)
 
 
 def post_comment_and_dm(
     post_url: str,
     comment_text: str,
     dm_text: str,
-    cookies_path: str,
     headless: bool = True,
-    expected_profile_name: str = "",
     fb_email: str = "",
     fb_password: str = ""
 ) -> dict:
