@@ -4,3 +4,6 @@ pusher_config.json
 facebook_session.json
 *.json.save
 .env
+activity.db
+rate_limit_state.json
+CLAUDE_LOG.md
