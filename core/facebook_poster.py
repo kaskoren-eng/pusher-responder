@@ -8,9 +8,11 @@ Chrome is launched automatically if not already running on port 9222.
 import json
 import os
 import re
+import tempfile
 import time
 import random
 import subprocess
+import threading
 import requests
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
@@ -24,11 +26,16 @@ CHROME_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
 ]
-MAX_COMMENTS_PER_HOUR = 5
+MAX_COMMENTS_PER_HOUR = 5    # default — overridden by pusher_config.json
 MAX_COMMENTS_PER_DAY = 30
-MAX_DMS_PER_HOUR = 3
+MAX_DMS_PER_HOUR = 3         # default — overridden by pusher_config.json
 MAX_SESSION_HOURS = 6
 MAX_CONSECUTIVE_FAILURES = 3
+
+_SCREENSHOT_DIR = os.path.join(os.path.dirname(__file__), "..", "screenshots")
+os.makedirs(_SCREENSHOT_DIR, exist_ok=True)
+
+_rate_lock = threading.Lock()
 
 # Comment box selectors — tried in order, first visible wins
 COMMENT_BOX_SELECTORS = [
@@ -147,12 +154,7 @@ def _warmup_browser(page):
         time.sleep(random.uniform(10, 20))
 
 
-def post_comment_and_dm(
-    post_url: str,
-    comment_text: str,
-    dm_text: str,
-    headless: bool = True  # ignored — Chrome must be pre-launched via CDP
-) -> dict:
+def post_comment_and_dm(post_url: str, comment_text: str, dm_text: str) -> dict:
     result = {"success": False, "comment_posted": False, "dm_sent": False, "error": ""}
 
     allowed, reason = _check_and_record_comment()
@@ -211,26 +213,24 @@ def post_comment_and_dm(
 
             # Security check — URL only to avoid false positives
             if _check_for_block(page):
-                page.screenshot(path="/tmp/fb_block_screenshot.png")
+                page.screenshot(path=os.path.join(_SCREENSHOT_DIR, "fb_block.png"))
                 print(f"[Facebook] Block detected — URL: {page.url}")
                 _send_telegram(
                     f"[Pusher Responder] Security checkpoint detected on Facebook. Agent stopped. URL: {page.url}"
                 )
                 result["error"] = "Facebook security check detected — stopping"
-                browser.close()
                 return result
 
             # Verify we actually landed on the target post (not redirected to feed/group home)
             current_url = page.url
             post_id = post_url.rstrip("/").split("/")[-1]
             if post_id and post_id not in current_url:
-                page.screenshot(path="/tmp/fb_wrong_page.png")
+                page.screenshot(path=os.path.join(_SCREENSHOT_DIR, "fb_wrong_page.png"))
                 print(f"[Facebook] Wrong page — expected post {post_id}, got: {current_url}")
                 result["error"] = f"Navigation redirected away from post — landed on: {current_url}"
-                browser.close()
                 return result
             print("[Facebook] Confirmed on correct post page")
-            page.screenshot(path="/tmp/fb_post_loaded.png")
+            page.screenshot(path=os.path.join(_SCREENSHOT_DIR, "fb_post_loaded.png"))
 
             # Check for join button on post page itself
             _ensure_group_membership(page, post_url)
@@ -251,7 +251,6 @@ def post_comment_and_dm(
                         f"[Pusher Responder] {MAX_CONSECUTIVE_FAILURES} consecutive comment failures. Agent stopped."
                     )
                     result["error"] = f"{MAX_CONSECUTIVE_FAILURES} consecutive failures — stopping"
-                    browser.close()
                     return result
 
             # 45–180s delay between comment and DM (guide requirement: Layer 5)
@@ -395,7 +394,7 @@ def _click_comment_trigger(page):
                     return
         except Exception:
             continue
-    page.screenshot(path="/tmp/fb_no_trigger.png")
+    page.screenshot(path=os.path.join(_SCREENSHOT_DIR, "fb_no_trigger.png"))
     print("[Facebook] No comment trigger found — proceeding anyway")
 
 
@@ -428,7 +427,7 @@ def _post_comment(page, comment_text: str) -> tuple:
             comment_box = _find_comment_box(page)
 
         if not comment_box:
-            page.screenshot(path="/tmp/fb_no_comment_box.png")
+            page.screenshot(path=os.path.join(_SCREENSHOT_DIR, "fb_no_comment_box.png"))
             print("[Facebook] Comment box not found")
             return False, False
 
@@ -769,75 +768,90 @@ def _save_rate_state(state: dict):
         print(f"[RateLimit] Could not save state: {e}")
 
 
+def _load_config_limits() -> tuple:
+    """Return (max_comments_per_hour, max_dms_per_hour) from pusher_config.json."""
+    try:
+        with open(CONFIG_PATH) as f:
+            cfg = json.load(f)
+        return (
+            cfg.get("max_comments_per_hour", MAX_COMMENTS_PER_HOUR),
+            cfg.get("max_dms_per_hour", MAX_DMS_PER_HOUR),
+        )
+    except Exception:
+        return MAX_COMMENTS_PER_HOUR, MAX_DMS_PER_HOUR
+
+
 def _check_and_record_comment() -> tuple:
     """Returns (allowed: bool, reason: str). Records the comment if allowed."""
+    max_per_hour, _ = _load_config_limits()
     now = time.time()
-    state = _load_rate_state()
+    with _rate_lock:
+        state = _load_rate_state()
 
-    state["hourly_comments"] = [t for t in state.get("hourly_comments", []) if now - t < 3600]
-    state["daily_comments"] = [t for t in state.get("daily_comments", []) if now - t < 86400]
+        state["hourly_comments"] = [t for t in state.get("hourly_comments", []) if now - t < 3600]
+        state["daily_comments"] = [t for t in state.get("daily_comments", []) if now - t < 86400]
 
-    # Check consecutive failures
-    if state.get("consecutive_failures", 0) >= MAX_CONSECUTIVE_FAILURES:
-        _save_rate_state(state)
-        return False, f"{MAX_CONSECUTIVE_FAILURES} consecutive failures — manual review required"
-
-    # Check 6-hour session cap
-    session_start = state.get("session_start", 0)
-    if session_start and (now - session_start) > MAX_SESSION_HOURS * 3600:
-        # Allow reset after 12 hours of rest
-        if (now - session_start) < 12 * 3600:
+        if state.get("consecutive_failures", 0) >= MAX_CONSECUTIVE_FAILURES:
             _save_rate_state(state)
-            return False, f"6-hour operation limit reached — rest required"
-        else:
+            return False, f"{MAX_CONSECUTIVE_FAILURES} consecutive failures — manual review required"
+
+        session_start = state.get("session_start", 0)
+        if session_start and (now - session_start) > MAX_SESSION_HOURS * 3600:
+            if (now - session_start) < 12 * 3600:
+                _save_rate_state(state)
+                return False, "6-hour operation limit reached — rest required"
+            else:
+                state["session_start"] = now
+
+        if len(state["hourly_comments"]) >= max_per_hour:
+            _save_rate_state(state)
+            return False, f"Hourly limit reached ({max_per_hour}/hour)"
+
+        if len(state["daily_comments"]) >= MAX_COMMENTS_PER_DAY:
+            _save_rate_state(state)
+            return False, f"Daily limit reached ({MAX_COMMENTS_PER_DAY}/day)"
+
+        if not session_start:
             state["session_start"] = now
-
-    if len(state["hourly_comments"]) >= MAX_COMMENTS_PER_HOUR:
+        state["hourly_comments"].append(now)
+        state["daily_comments"].append(now)
         _save_rate_state(state)
-        return False, f"Hourly limit reached ({MAX_COMMENTS_PER_HOUR}/hour)"
-
-    if len(state["daily_comments"]) >= MAX_COMMENTS_PER_DAY:
-        _save_rate_state(state)
-        return False, f"Daily limit reached ({MAX_COMMENTS_PER_DAY}/day)"
-
-    # Record this run
-    if not session_start:
-        state["session_start"] = now
-    state["hourly_comments"].append(now)
-    state["daily_comments"].append(now)
-    _save_rate_state(state)
     return True, ""
 
 
 def _check_and_record_dm() -> tuple:
     """Returns (allowed: bool, reason: str). Records the DM if allowed."""
+    _, max_dms_per_hour = _load_config_limits()
     now = time.time()
-    state = _load_rate_state()
-    state["hourly_dms"] = [t for t in state.get("hourly_dms", []) if now - t < 3600]
+    with _rate_lock:
+        state = _load_rate_state()
+        state["hourly_dms"] = [t for t in state.get("hourly_dms", []) if now - t < 3600]
 
-    if len(state["hourly_dms"]) >= MAX_DMS_PER_HOUR:
+        if len(state["hourly_dms"]) >= max_dms_per_hour:
+            _save_rate_state(state)
+            return False, f"DM hourly limit reached ({max_dms_per_hour}/hour)"
+
+        state["hourly_dms"].append(now)
         _save_rate_state(state)
-        return False, f"DM hourly limit reached ({MAX_DMS_PER_HOUR}/hour)"
-
-    state["hourly_dms"].append(now)
-    _save_rate_state(state)
     return True, ""
 
 
 def _record_comment_failure() -> int:
     """Increments consecutive failure counter and returns the new count."""
-    state = _load_rate_state()
-    state["consecutive_failures"] = state.get("consecutive_failures", 0) + 1
-    _save_rate_state(state)
+    with _rate_lock:
+        state = _load_rate_state()
+        state["consecutive_failures"] = state.get("consecutive_failures", 0) + 1
+        _save_rate_state(state)
     print(f"[RateLimit] Consecutive failures: {state['consecutive_failures']}")
     return state["consecutive_failures"]
 
 
 def _reset_consecutive_failures():
-    state = _load_rate_state()
-    if state.get("consecutive_failures", 0) > 0:
-        state["consecutive_failures"] = 0
-        _save_rate_state(state)
+    with _rate_lock:
+        state = _load_rate_state()
+        if state.get("consecutive_failures", 0) > 0:
+            state["consecutive_failures"] = 0
+            _save_rate_state(state)
 
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 import requests
-from datetime import datetime
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "core"))
 
@@ -93,7 +93,6 @@ def handle_post(data) -> str:
         post_url=post_link,
         comment_text=response["comment"],
         dm_text=dm_text,
-        headless=True
     )
 
     if result["comment_posted"]:
@@ -127,7 +126,7 @@ def _daily_summary_loop(bot_token: str, chat_id: str):
         # Seconds until next 09:00
         next_run = now.replace(hour=9, minute=0, second=0, microsecond=0)
         if now >= next_run:
-            next_run = next_run.replace(day=next_run.day + 1)
+            next_run = next_run + timedelta(days=1)
         wait = (next_run - now).total_seconds()
         time.sleep(wait)
         try:
@@ -143,6 +142,11 @@ def _daily_summary_loop(bot_token: str, chat_id: str):
 def webhook():
     """Receive post data from Make.com."""
     try:
+        config = load_config()
+        secret = config.get("webhook_secret", "")
+        if secret and request.headers.get("X-Webhook-Secret") != secret:
+            return jsonify({"status": "unauthorized"}), 401
+
         data = request.json
         if not data:
             return jsonify({"status": "error", "message": "No data received"}), 400
