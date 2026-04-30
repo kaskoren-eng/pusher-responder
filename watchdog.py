@@ -32,7 +32,7 @@ def run():
     token = config.get("telegram_bot_token", "")
     chat_id = config.get("telegram_chat_id", "")
 
-    print("👁️  Watchdog started — monitoring webhook server...")
+    print("[Watchdog] Started — monitoring webhook server...")
     server_was_down = False
 
     while True:

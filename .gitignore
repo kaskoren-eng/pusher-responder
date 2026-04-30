@@ -7,3 +7,5 @@ facebook_session.json
 activity.db
 rate_limit_state.json
 CLAUDE_LOG.md
+.claude/
+screenshots/

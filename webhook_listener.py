@@ -10,7 +10,10 @@ import sys
 import threading
 import time
 import requests
-from datetime import datetime
+from datetime import datetime, timedelta
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "core"))
 
@@ -60,14 +63,15 @@ def handle_post(data) -> str:
         print(f"[Agent] Already commented on this post — skipping: {post_link}")
         return "duplicate"
 
-    print(f"\n[Agent] New post from {author_name}")
-    print(f"[Agent] Content: {post_content[:100]}...")
+    print(f"\n[Agent] New post from: {post_link}")
+    print(f"[Agent] Author: {author_name} | Group: {group_name}")
 
     # Generate response
     try:
         response = generate_response(
             post_content=post_content,
-            api_key=config["openai_api_key"]
+            api_key=config["openai_api_key"],
+            author_name=author_name,
         )
     except Exception as e:
         msg = f"❌ OpenAI error\nAuthor: {author_name}\nError: {e}"
@@ -83,7 +87,7 @@ def handle_post(data) -> str:
         log(post_link, post_content, author_name, group_name, "skipped")
         return "skipped"
 
-    print(f"[Agent] Comment: {response['comment'][:100]}...")
+    print(f"[Agent] Comment generated ({len(response['comment'])} chars)")
 
     # Post to Facebook
     is_anonymous = author_name.lower() in ("anonymous participant", "anonymous", "")
@@ -93,7 +97,6 @@ def handle_post(data) -> str:
         post_url=post_link,
         comment_text=response["comment"],
         dm_text=dm_text,
-        headless=True
     )
 
     if result["comment_posted"]:
@@ -127,7 +130,7 @@ def _daily_summary_loop(bot_token: str, chat_id: str):
         # Seconds until next 09:00
         next_run = now.replace(hour=9, minute=0, second=0, microsecond=0)
         if now >= next_run:
-            next_run = next_run.replace(day=next_run.day + 1)
+            next_run = next_run + timedelta(days=1)
         wait = (next_run - now).total_seconds()
         time.sleep(wait)
         try:
@@ -143,10 +146,15 @@ def _daily_summary_loop(bot_token: str, chat_id: str):
 def webhook():
     """Receive post data from Make.com."""
     try:
+        config = load_config()
+        secret = config.get("webhook_secret", "")
+        if secret and request.headers.get("X-Webhook-Secret") != secret:
+            return jsonify({"status": "unauthorized"}), 401
+
         data = request.json
         if not data:
             return jsonify({"status": "error", "message": "No data received"}), 400
-        print(f"\n[Webhook] Received: {data}")
+        print(f"\n[Webhook] Received post: {data.get('post_link', 'no link')}")
         thread = threading.Thread(target=handle_post, args=(data,))
         thread.daemon = True
         thread.start()
@@ -197,7 +205,7 @@ if __name__ == "__main__":
         t.start()
         print("[Agent] Daily Telegram summary scheduled at 09:00")
 
-    print("\n🦞 Pusher Responder Started")
+    print("\n[Agent] Pusher Responder Started")
     print("Listening on port 5000...")
     print("Dashboard: http://localhost:5000/dashboard")
     app.run(host="0.0.0.0", port=5000, debug=False)

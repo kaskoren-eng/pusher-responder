@@ -16,7 +16,7 @@ def _load_prompt(filename: str) -> str:
         return f.read().strip()
 
 
-def generate_response(post_content: str, api_key: str) -> dict:
+def generate_response(post_content: str, api_key: str, author_name: str = "") -> dict:
     """
     Send post content to OpenAI and return comment + DM.
 
@@ -27,11 +27,15 @@ def generate_response(post_content: str, api_key: str) -> dict:
 
     system_prompt = _load_prompt("system_prompt.txt")
 
+    user_message = post_content
+    if author_name:
+        user_message = f"Author name: {author_name}\n\nPost:\n{post_content}"
+
     response = client.chat.completions.create(
         model="gpt-4o",
         messages=[
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": post_content}
+            {"role": "user", "content": user_message}
         ],
         temperature=0.85,
         max_tokens=500

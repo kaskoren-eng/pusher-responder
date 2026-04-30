@@ -17,6 +17,8 @@ from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeo
 SESSION_PATH = os.path.join(os.path.dirname(__file__), "..", "facebook_session.json")
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "pusher_config.json")
 RATE_LIMIT_FILE = os.path.join(os.path.dirname(__file__), "..", "rate_limit_state.json")
+SCREENSHOTS_DIR = os.path.join(os.path.dirname(__file__), "..", "screenshots")
+os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
 
 CDP_URL = "http://localhost:9222"
 CHROME_PROFILE_DIR = r"C:\tmp\chrome-profile"
@@ -24,6 +26,8 @@ CHROME_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
 ]
+
+_chrome_proc = None  # tracks the Chrome process we launched
 MAX_COMMENTS_PER_HOUR = 5
 MAX_COMMENTS_PER_DAY = 30
 MAX_DMS_PER_HOUR = 3
@@ -60,6 +64,7 @@ def _ensure_chrome_running() -> tuple:
     Returns (ready: bool, fresh_launch: bool).
     fresh_launch=True means Chrome was just started — caller should run warm-up browsing.
     """
+    global _chrome_proc
     try:
         resp = requests.get(f"{CDP_URL}/json/version", timeout=2)
         if resp.status_code == 200:
@@ -74,7 +79,7 @@ def _ensure_chrome_running() -> tuple:
         print("[Chrome] ERROR: Chrome not found. Install Google Chrome or update CHROME_PATHS.")
         return False, False
 
-    subprocess.Popen(
+    _chrome_proc = subprocess.Popen(
         [chrome_exe, "--remote-debugging-port=9222", f"--user-data-dir={CHROME_PROFILE_DIR}"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -95,56 +100,105 @@ def _ensure_chrome_running() -> tuple:
     return False, False
 
 
+def _close_chrome():
+    """Kill the Chrome process after the agent finishes a task."""
+    global _chrome_proc
+    try:
+        if _chrome_proc is not None and _chrome_proc.poll() is None:
+            _chrome_proc.terminate()
+            try:
+                _chrome_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                _chrome_proc.kill()
+            print("[Chrome] Chrome process terminated")
+            _chrome_proc = None
+            return
+    except Exception as e:
+        print(f"[Chrome] Error terminating tracked process: {e}")
+        _chrome_proc = None
+
+    # Fallback: find Chrome listening on port 9222 via netstat and kill it
+    try:
+        result = subprocess.run(["netstat", "-ano"], capture_output=True, text=True)
+        for line in result.stdout.splitlines():
+            if ":9222" in line and "LISTENING" in line:
+                pid = line.strip().split()[-1]
+                subprocess.run(["taskkill", "/F", "/PID", pid], capture_output=True)
+                print(f"[Chrome] Killed Chrome process (PID {pid})")
+                return
+        print("[Chrome] No Chrome process found on port 9222")
+    except Exception as e:
+        print(f"[Chrome] Could not close Chrome: {e}")
+
+
+def _dismiss_warmup_cookies(page):
+    """Dismiss cookie/GDPR consent banners on warmup sites — generic selectors."""
+    cookie_selectors = [
+        "button[id*='accept']",
+        "button[id*='cookie']",
+        "button[class*='accept']",
+        "button[class*='cookie']",
+        "[aria-label*='Accept']",
+        "[aria-label*='accept']",
+        "button:has-text('Accept all')",
+        "button:has-text('Accept cookies')",
+        "button:has-text('I agree')",
+        "button:has-text('OK')",
+        "button:has-text('Got it')",
+    ]
+    for selector in cookie_selectors:
+        try:
+            btn = page.query_selector(selector)
+            if btn and btn.is_visible():
+                btn.click()
+                print(f"[Chrome] Dismissed cookie popup: {selector}")
+                time.sleep(0.5)
+                return
+        except Exception:
+            continue
+
+
 def _warmup_browser(page):
     """
     Simulate natural browsing after a cold Chrome start.
     Avoids the pattern of: Chrome opens → immediately opens a Facebook post.
+    Uses sites without blocking cookie consent popups.
     """
     print("[Chrome] Fresh launch — running warm-up browsing before Facebook task...")
 
+    # Sites chosen for minimal/no blocking cookie popups
     warmup_sites = [
         "https://www.google.com",
-        "https://www.ynet.co.il",
-        "https://www.walla.co.il",
+        "https://en.wikipedia.org/wiki/Main_Page",
+        "https://www.bbc.com",
     ]
 
     try:
         site = random.choice(warmup_sites)
         page.goto(site, wait_until="domcontentloaded", timeout=15000)
-        _human_delay(3, 6)
+        _human_delay(1, 2)
 
-        # Scroll down the page a few times as if reading
-        for _ in range(random.randint(3, 5)):
+        # Dismiss any cookie popup immediately after load
+        _dismiss_warmup_cookies(page)
+        _human_delay(1, 2)
+
+        # Scroll down briefly as if reading
+        for _ in range(random.randint(2, 3)):
             _human_scroll(page)
-            _human_delay(1.5, 3.5)
+            _human_delay(0.5, 1.0)
 
         # Move mouse around naturally
-        for _ in range(random.randint(4, 7)):
+        for _ in range(random.randint(3, 5)):
             page.mouse.move(
                 random.randint(100, 1100),
                 random.randint(100, 650),
             )
-            time.sleep(random.uniform(0.3, 0.9))
-
-        # Occasionally visit a second site
-        if random.random() < 0.5:
-            second_site = random.choice([s for s in warmup_sites if s != site])
-            page.goto(second_site, wait_until="domcontentloaded", timeout=15000)
-            _human_delay(2, 4)
-            for _ in range(random.randint(2, 3)):
-                _human_scroll(page)
-                _human_delay(1, 2.5)
-
-        # Final idle pause — simulates human finishing what they were doing before Facebook
-        idle = random.uniform(15, 30)
-        print(f"[Chrome] Warm-up idle pause ({idle:.0f}s)...")
-        time.sleep(idle)
+            time.sleep(random.uniform(0.2, 0.5))
 
         print("[Chrome] Warm-up complete")
     except Exception as e:
         print(f"[Chrome] Warm-up error (non-fatal): {e}")
-        # Still wait even if the browsing failed
-        time.sleep(random.uniform(10, 20))
+        time.sleep(2)
 
 
 def post_comment_and_dm(
@@ -161,10 +215,6 @@ def post_comment_and_dm(
         if "Daily limit" in reason:
             _send_telegram(
                 f"[Pusher Responder] Daily comment limit reached ({MAX_COMMENTS_PER_DAY}/day). Agent stopped."
-            )
-        if "6-hour" in reason:
-            _send_telegram(
-                f"[Pusher Responder] 6-hour operation limit reached. Agent stopped for mandatory rest."
             )
         if "consecutive" in reason:
             _send_telegram(
@@ -198,20 +248,22 @@ def post_comment_and_dm(
             _warmup_browser(page)
 
         try:
-            print("[Facebook] Loading saved session...")
-            _human_delay(1, 2)
+            # Step 1 — Facebook main page
+            print("[Facebook] Opening Facebook main page...")
+            page.goto("https://www.facebook.com", wait_until="domcontentloaded", timeout=30000)
+            _human_delay(5, 10)
 
-            # Join group first if needed
+            # Step 2 — Group page (join if not a member)
             _join_group_from_url(page, post_url)
 
-            # Navigate to the post
+            # Step 3 — The post itself
             print(f"[Facebook] Opening post: {post_url[:80]}...")
             page.goto(post_url, wait_until="domcontentloaded", timeout=45000)
-            _human_delay(8, 12)
+            _human_delay(5, 10)
 
             # Security check — URL only to avoid false positives
             if _check_for_block(page):
-                page.screenshot(path="/tmp/fb_block_screenshot.png")
+                page.screenshot(path=os.path.join(SCREENSHOTS_DIR, "fb_block_screenshot.png"))
                 print(f"[Facebook] Block detected — URL: {page.url}")
                 _send_telegram(
                     f"[Pusher Responder] Security checkpoint detected on Facebook. Agent stopped. URL: {page.url}"
@@ -224,13 +276,13 @@ def post_comment_and_dm(
             current_url = page.url
             post_id = post_url.rstrip("/").split("/")[-1]
             if post_id and post_id not in current_url:
-                page.screenshot(path="/tmp/fb_wrong_page.png")
+                page.screenshot(path=os.path.join(SCREENSHOTS_DIR, "fb_wrong_page.png"))
                 print(f"[Facebook] Wrong page — expected post {post_id}, got: {current_url}")
                 result["error"] = f"Navigation redirected away from post — landed on: {current_url}"
                 browser.close()
                 return result
             print("[Facebook] Confirmed on correct post page")
-            page.screenshot(path="/tmp/fb_post_loaded.png")
+            page.screenshot(path=os.path.join(SCREENSHOTS_DIR, "fb_post_loaded.png"))
 
             # Check for join button on post page itself
             _ensure_group_membership(page, post_url)
@@ -254,14 +306,22 @@ def post_comment_and_dm(
                     browser.close()
                     return result
 
-            # 45–180s delay between comment and DM (guide requirement: Layer 5)
+            # 5–10s delay between comment posted and opening author profile for DM
             if comment_posted and dm_text:
-                print("[Facebook] Waiting before sending DM (45–180s)...")
-                _human_delay(45, 180)
+                print("[Facebook] Waiting before sending DM (5–10s)...")
+                _human_delay(5, 10)
                 dm_sent = _send_dm(page, dm_text)
                 result["dm_sent"] = dm_sent
 
             result["success"] = result["comment_posted"]
+
+            # Return to Facebook main page after finishing
+            try:
+                print("[Facebook] Returning to Facebook main page...")
+                page.goto("https://www.facebook.com", wait_until="domcontentloaded", timeout=15000)
+                _human_delay(2, 4)
+            except Exception:
+                pass
 
         except PlaywrightTimeout:
             result["error"] = "Page load timeout"
@@ -269,6 +329,7 @@ def post_comment_and_dm(
             result["error"] = str(e)
         finally:
             browser.close()
+            _close_chrome()
 
     return result
 
@@ -299,16 +360,26 @@ def _safe_click(page, element, label: str = "element") -> bool:
 # Group membership
 # ---------------------------------------------------------------------------
 
+def _extract_group_url(post_url: str) -> str:
+    """
+    Pull the Facebook group URL out of a post URL.
+    e.g. https://www.facebook.com/groups/tziporfinansit/posts/123/
+      -> https://www.facebook.com/groups/tziporfinansit/
+    Returns empty string if the URL is not a group post.
+    """
+    match = re.search(r"(https?://www\.facebook\.com/groups/[^/?#]+)", post_url)
+    return match.group(1) + "/" if match else ""
+
+
 def _join_group_from_url(page, post_url: str):
     """Navigate to the group page and click Join if not a member."""
-    match = re.search(r"facebook\.com/(groups/[^/]+)", post_url)
-    if not match:
+    group_url = _extract_group_url(post_url)
+    if not group_url:
         return
 
-    group_url = f"https://www.facebook.com/{match.group(1)}/"
-    print(f"[Facebook] Checking group membership: {group_url}")
+    print(f"[Facebook] Navigating to group: {group_url}")
     page.goto(group_url, wait_until="domcontentloaded", timeout=30000)
-    _human_delay(3, 5)
+    _human_delay(2, 4)
 
     join_selectors = [
         "[aria-label='Join group']",
@@ -316,6 +387,11 @@ def _join_group_from_url(page, post_url: str):
         "div[role='button']:has-text('Join group')",
         "div[role='button']:has-text('הצטרף לקבוצה')",
         "div[role='button']:has-text('Join')",
+        "div[role='button']:has-text('Приєднатися')",
+        "div[role='button']:has-text('Вступить')",
+        "div[role='button']:has-text('Rejoindre')",
+        "div[role='button']:has-text('Beitreten')",
+        "div[role='button']:has-text('Unirse')",
     ]
 
     for selector in join_selectors:
@@ -324,8 +400,8 @@ def _join_group_from_url(page, post_url: str):
             if btn:
                 print("[Facebook] Joining group...")
                 if _safe_click(page, btn, "Join group button"):
-                    _human_delay(4, 6)
-                    print("[Facebook] ✅ Join request sent")
+                    _human_delay(3, 5)
+                    print("[Facebook] Join request sent")
                     return
         except Exception:
             continue
@@ -340,6 +416,12 @@ def _ensure_group_membership(page, post_url: str):
         "[aria-label='הצטרף לקבוצה']",
         "div[role='button']:has-text('Join group')",
         "div[role='button']:has-text('הצטרף לקבוצה')",
+        "div[role='button']:has-text('Join')",
+        "div[role='button']:has-text('Приєднатися')",
+        "div[role='button']:has-text('Вступить')",
+        "div[role='button']:has-text('Rejoindre')",
+        "div[role='button']:has-text('Beitreten')",
+        "div[role='button']:has-text('Unirse')",
     ]
 
     for selector in join_selectors:
@@ -348,9 +430,9 @@ def _ensure_group_membership(page, post_url: str):
             if btn:
                 print("[Facebook] Joining group from post page...")
                 if _safe_click(page, btn, "Join group (post page)"):
-                    _human_delay(4, 6)
+                    _human_delay(3, 5)
                     page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
-                    _human_delay(4, 6)
+                    _human_delay(5, 10)
                     return
         except Exception:
             continue
@@ -395,7 +477,7 @@ def _click_comment_trigger(page):
                     return
         except Exception:
             continue
-    page.screenshot(path="/tmp/fb_no_trigger.png")
+    page.screenshot(path=os.path.join(SCREENSHOTS_DIR, "fb_no_trigger.png"))
     print("[Facebook] No comment trigger found — proceeding anyway")
 
 
@@ -416,7 +498,7 @@ def _post_comment(page, comment_text: str) -> tuple:
 
         # Click the "Comment" action bar button first — this expands the comment input
         _click_comment_trigger(page)
-        _human_delay(3.0, 5.0)
+        _human_delay(2.0, 4.0)
 
         # Find comment box
         comment_box = _find_comment_box(page)
@@ -428,7 +510,7 @@ def _post_comment(page, comment_text: str) -> tuple:
             comment_box = _find_comment_box(page)
 
         if not comment_box:
-            page.screenshot(path="/tmp/fb_no_comment_box.png")
+            page.screenshot(path=os.path.join(SCREENSHOTS_DIR, "fb_no_comment_box.png"))
             print("[Facebook] Comment box not found")
             return False, False
 
@@ -781,16 +863,6 @@ def _check_and_record_comment() -> tuple:
     if state.get("consecutive_failures", 0) >= MAX_CONSECUTIVE_FAILURES:
         _save_rate_state(state)
         return False, f"{MAX_CONSECUTIVE_FAILURES} consecutive failures — manual review required"
-
-    # Check 6-hour session cap
-    session_start = state.get("session_start", 0)
-    if session_start and (now - session_start) > MAX_SESSION_HOURS * 3600:
-        # Allow reset after 12 hours of rest
-        if (now - session_start) < 12 * 3600:
-            _save_rate_state(state)
-            return False, f"6-hour operation limit reached — rest required"
-        else:
-            state["session_start"] = now
 
     if len(state["hourly_comments"]) >= MAX_COMMENTS_PER_HOUR:
         _save_rate_state(state)

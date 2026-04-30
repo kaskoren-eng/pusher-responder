@@ -1,46 +1,82 @@
 #!/usr/bin/env python3
 """
-One-time setup: opens Facebook in a real browser, lets you log in manually
-(including 2FA), then saves the session so the agent never needs to log in again.
+One-time setup: opens Facebook in real Chrome (CDP profile), lets you log in manually
+(including 2FA). The session is stored in the Chrome profile and reused automatically.
 
 Run this once:
     python setup_session.py
 """
 
 import os
-from playwright.sync_api import sync_playwright
+import subprocess
+import time
+import requests
 
-SESSION_PATH = os.path.join(os.path.dirname(__file__), "facebook_session.json")
+CHROME_PATHS = [
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+]
+CHROME_PROFILE_DIR = r"C:\tmp\chrome-profile"
+CDP_URL = "http://localhost:9222"
+
+
+def find_chrome():
+    return next((p for p in CHROME_PATHS if os.path.exists(p)), None)
+
+
+def chrome_already_running() -> bool:
+    try:
+        r = requests.get(f"{CDP_URL}/json/version", timeout=2)
+        return r.status_code == 200
+    except Exception:
+        return False
 
 
 def setup():
-    print("\n🔐 Facebook Session Setup")
-    print("A browser window will open. Log in to Facebook manually.")
-    print("Once you're on the Facebook home feed, press Enter here to save the session.\n")
+    print("\n[Setup] Facebook Session Setup")
+    print("Chrome will open. Log in to Facebook manually.")
+    print("Once you're on the Facebook home feed, press Enter here to confirm.\n")
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
-        context = browser.new_context(
-            viewport={"width": 1280, "height": 800},
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/124.0.0.0 Safari/537.36"
-            ),
-            locale="he-IL",
-            timezone_id="Asia/Jerusalem",
+    already_running = chrome_already_running()
+
+    if already_running:
+        print("[Setup] Chrome with CDP is already running on port 9222 — using it.")
+    else:
+        chrome_exe = find_chrome()
+        if not chrome_exe:
+            print("ERROR: Google Chrome not found.")
+            print("Install Chrome or update CHROME_PATHS in this script.")
+            return
+
+        print(f"[Setup] Launching Chrome: {chrome_exe}")
+        subprocess.Popen(
+            [chrome_exe,
+             "--remote-debugging-port=9222",
+             f"--user-data-dir={CHROME_PROFILE_DIR}",
+             "https://www.facebook.com/login"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
 
-        page = context.new_page()
-        page.goto("https://www.facebook.com/login")
+        # Wait for Chrome to be ready
+        print("[Setup] Waiting for Chrome to start...", end="", flush=True)
+        for _ in range(30):
+            time.sleep(0.5)
+            if chrome_already_running():
+                print(" ready.")
+                break
+        else:
+            print("\nERROR: Chrome did not start in time.")
+            return
 
-        input("⏳ Log in to Facebook in the browser window, approve 2FA on your phone, then press Enter here...")
+    print("\n>> Log in to Facebook in the Chrome window that just opened.")
+    print("   Complete any 2FA, then wait until you see the home feed.")
+    input("\nPress Enter here when you are on the Facebook home feed...")
 
-        context.storage_state(path=SESSION_PATH)
-        print(f"\n✅ Session saved to {SESSION_PATH}")
-        print("The agent will now use this session automatically.\n")
-
-        browser.close()
+    print("\n[Setup] Session saved — Chrome profile stored at:")
+    print(f"   {CHROME_PROFILE_DIR}")
+    print("\nThe agent will connect to this Chrome profile automatically.")
+    print("Keep Chrome running (or let the agent restart it) when using the agent.\n")
 
 
 if __name__ == "__main__":
