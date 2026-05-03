@@ -31,7 +31,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 .field input:focus, .field textarea:focus { outline: none; border-color: #4f8ef7; }
 .field textarea { resize: vertical; min-height: 220px; font-family: monospace; font-size: 13px; line-height: 1.5; }
 .field .hint { font-size: 11px; color: #555; }
-input[type="color"] { padding: 3px; height: 42px; cursor: pointer; }
+input[type="color"] { padding: 3px; height: 42px; cursor: pointer; width: 100%; }
 .pw-wrap { position: relative; }
 .pw-wrap input { padding-right: 44px; }
 .pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #555; cursor: pointer; font-size: 14px; padding: 4px; }
@@ -246,6 +246,7 @@ function goBack() {
 async function finish() {
   const btn = document.getElementById('btn-next');
   btn.disabled = true; btn.textContent = 'Creating…';
+  let navigating = false;
   const payload = {
     name: gv('w-name'), port: gv('w-port'), color: gv('w-color'),
     dir: gv('w-dir'), python: gv('w-python'), entry: gv('w-entry') || 'webhook_listener.py',
@@ -270,10 +271,10 @@ async function finish() {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (data.ok) { window.location.href = '/'; }
+    if (data.ok) { navigating = true; window.location.href = '/'; }
     else { showErr(5, data.error || 'Failed to create client.'); }
   } catch (e) { showErr(5, 'Network error.'); }
-  finally { btn.disabled = false; btn.textContent = 'Create Client'; }
+  finally { if (!navigating) { btn.disabled = false; btn.textContent = 'Create Client'; } }
 }
 updateUI();
 </script>
