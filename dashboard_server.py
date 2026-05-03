@@ -406,6 +406,41 @@ def new_client_page():
     return render_template("wizard.html")
 
 
+@app.route("/api/clients/<client_id>/settings", methods=["POST"])
+def save_client_settings(client_id):
+    data = request.get_json(silent=True) or {}
+    clients = load_clients()
+    client = next((c for c in clients if c["id"] == client_id), None)
+    if client is None:
+        return jsonify({"error": "Client not found"}), 404
+
+    for field in CLIENT_FIELDS:
+        if field in data:
+            client[field] = data[field]
+    save_clients(clients)
+
+    client_dir = client["dir"]
+    config_path = os.path.join(client_dir, "pusher_config.json")
+    config = {}
+    if os.path.exists(config_path):
+        with open(config_path, "r", encoding="utf-8") as f:
+            config = json.load(f)
+    for field in CONFIG_FIELDS:
+        if field in data:
+            config[field] = data[field]
+    os.makedirs(client_dir, exist_ok=True)
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2, ensure_ascii=False)
+
+    if "system_prompt" in data:
+        prompt_dir = os.path.join(client_dir, "prompts")
+        os.makedirs(prompt_dir, exist_ok=True)
+        with open(os.path.join(prompt_dir, "system_prompt.txt"), "w", encoding="utf-8") as f:
+            f.write(data["system_prompt"])
+
+    return jsonify({"ok": True})
+
+
 # ── Startup ───────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
