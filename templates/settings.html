@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ client.name }} — Settings</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0d0d1a; color: #e0e0e0; min-height: 100vh; padding-bottom: 100px; }
+.page-header { background: #111; border-bottom: 1px solid #222; padding: 16px 28px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 10; }
+.back-link { color: #4f8ef7; text-decoration: none; font-size: 14px; }
+.back-link:hover { text-decoration: underline; }
+.page-title { font-size: 17px; font-weight: 700; color: #fff; }
+.container { max-width: 860px; margin: 0 auto; padding: 32px 20px; }
+.section-card { background: #13132a; border: 1px solid #222; border-radius: 10px; margin-bottom: 20px; overflow: hidden; }
+.section-title { padding: 14px 20px; background: #1a1a2e; border-bottom: 1px solid #222; font-size: 14px; font-weight: 700; color: #fff; }
+.section-body { padding: 20px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.form-grid.single { grid-template-columns: 1fr; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 12px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: 0.4px; }
+.field input, .field textarea { background: #0d0d1a; border: 1px solid #333; border-radius: 6px; color: #e0e0e0; font-size: 14px; padding: 9px 12px; font-family: inherit; transition: border-color .15s; width: 100%; }
+.field input:focus, .field textarea:focus { outline: none; border-color: #4f8ef7; }
+.field textarea { resize: vertical; min-height: 280px; font-family: monospace; font-size: 13px; line-height: 1.5; }
+.char-count { font-size: 11px; color: #555; text-align: right; }
+input[type="color"] { padding: 3px; height: 40px; cursor: pointer; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 44px; }
+.pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #555; cursor: pointer; font-size: 14px; padding: 4px; }
+.pw-toggle:hover { color: #aaa; }
+.sub-label { font-size: 11px; font-weight: 700; color: #555; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 12px; }
+.sub-label:first-child { margin-top: 0; }
+.save-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #111; border-top: 1px solid #222; padding: 14px 28px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; z-index: 20; }
+#save-btn { background: #4f8ef7; color: #fff; border: none; border-radius: 8px; padding: 10px 28px; font-size: 14px; font-weight: 700; cursor: pointer; }
+#save-btn:hover { opacity: .88; }
+#save-btn:disabled { opacity: .45; cursor: not-allowed; }
+.toast { position: fixed; bottom: 70px; right: 24px; background: #1a3a1a; color: #4caf50; border: 1px solid #2a5a2a; border-radius: 8px; padding: 10px 18px; font-size: 13px; font-weight: 600; z-index: 50; opacity: 0; transform: translateY(10px); transition: opacity .25s, transform .25s; pointer-events: none; }
+.toast.error { background: #3a1a1a; color: #ef5350; border-color: #5a2a2a; }
+.toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="page-header">
+  <a href="/" class="back-link">← Hub</a>
+  <span style="color:#333">·</span>
+  <span class="page-title">
+    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:{{ client.color }};margin-right:6px;vertical-align:middle"></span>{{ client.name }} — Settings
+  </span>
+</div>
+
+<div class="container">
+
+  <div class="section-card">
+    <div class="section-title">⚡ Basic Info</div>
+    <div class="section-body">
+      <div class="form-grid">
+        <div class="field"><label>Client Name</label><input type="text" id="f-name" value="{{ client.name | e }}"></div>
+        <div class="field"><label>Port</label><input type="number" id="f-port" value="{{ client.port }}"></div>
+        <div class="field"><label>Color</label><input type="color" id="f-color" value="{{ client.color }}"></div>
+        <div class="field"><label>Entry Script</label><input type="text" id="f-entry" value="{{ client.entry | e }}"></div>
+        <div class="field" style="grid-column:span 2"><label>Working Directory</label><input type="text" id="f-dir" value="{{ client.dir | e }}"></div>
+        <div class="field" style="grid-column:span 2"><label>Python Executable</label><input type="text" id="f-python" value="{{ client.python | e }}"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-title">⏱ Rate Limits</div>
+    <div class="section-body">
+      <div class="form-grid">
+        <div class="field"><label>Max Comments / Hour</label><input type="number" id="f-max_comments_per_hour" value="{{ config.get('max_comments_per_hour', 10) }}"></div>
+        <div class="field"><label>Max DMs / Hour</label><input type="number" id="f-max_dms_per_hour" value="{{ config.get('max_dms_per_hour', 5) }}"></div>
+        <div class="field"><label>Max Comments / Day</label><input type="number" id="f-max_comments_per_day" value="{{ config.get('max_comments_per_day', 30) }}"></div>
+        <div class="field"><label>Max Session Hours</label><input type="number" id="f-max_session_hours" value="{{ config.get('max_session_hours', 6) }}"></div>
+        <div class="field"><label>Min Delay (seconds)</label><input type="number" id="f-min_delay_seconds" value="{{ config.get('min_delay_seconds', 240) }}"></div>
+        <div class="field"><label>Max Delay (seconds)</label><input type="number" id="f-max_delay_seconds" value="{{ config.get('max_delay_seconds', 560) }}"></div>
+        <div class="field"><label>Max Consecutive Failures</label><input type="number" id="f-max_consecutive_failures" value="{{ config.get('max_consecutive_failures', 3) }}"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-title">📝 System Prompt</div>
+    <div class="section-body form-grid single">
+      <div class="field">
+        <label>Prompt <span style="font-weight:400;text-transform:none;font-size:11px;color:#555">(saved to prompts/system_prompt.txt)</span></label>
+        <textarea id="f-system_prompt" oninput="updateCharCount()">{{ system_prompt | e }}</textarea>
+        <div class="char-count" id="char-count">{{ system_prompt | length }} characters</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-title">🔑 Credentials</div>
+    <div class="section-body">
+      <div class="sub-label">Facebook</div>
+      <div class="form-grid" style="margin-bottom:20px">
+        <div class="field"><label>Email</label><input type="email" id="f-facebook_email" value="{{ config.get('facebook_email','') | e }}"></div>
+        <div class="field"><label>Password</label><div class="pw-wrap"><input type="password" id="f-facebook_password" value="{{ config.get('facebook_password','') | e }}"><button class="pw-toggle" type="button" onclick="togglePw('f-facebook_password',this)">👁</button></div></div>
+        <div class="field"><label>Profile Name</label><input type="text" id="f-facebook_profile_name" value="{{ config.get('facebook_profile_name','') | e }}"></div>
+        <div class="field"><label>Cookies Path</label><input type="text" id="f-facebook_cookies_path" value="{{ config.get('facebook_cookies_path','') | e }}"></div>
+      </div>
+      <div class="sub-label">OpenAI</div>
+      <div class="form-grid" style="margin-bottom:20px">
+        <div class="field"><label>API Key</label><div class="pw-wrap"><input type="password" id="f-openai_api_key" value="{{ config.get('openai_api_key','') | e }}"><button class="pw-toggle" type="button" onclick="togglePw('f-openai_api_key',this)">👁</button></div></div>
+        <div class="field"><label>Model</label><input type="text" id="f-openai_model" value="{{ config.get('openai_model','gpt-4o-mini') | e }}"></div>
+      </div>
+      <div class="sub-label">Telegram</div>
+      <div class="form-grid">
+        <div class="field"><label>Bot Token</label><div class="pw-wrap"><input type="password" id="f-telegram_bot_token" value="{{ config.get('telegram_bot_token','') | e }}"><button class="pw-toggle" type="button" onclick="togglePw('f-telegram_bot_token',this)">👁</button></div></div>
+        <div class="field"><label>Chat ID</label><input type="text" id="f-telegram_chat_id" value="{{ config.get('telegram_chat_id','') | e }}"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-title">🌐 Proxy <span style="font-size:12px;font-weight:400;color:#555">— Optional</span></div>
+    <div class="section-body">
+      <div class="form-grid">
+        <div class="field"><label>Host</label><input type="text" id="f-proxy_host" value="{{ config.get('proxy_host','') | e }}" placeholder="e.g. 192.168.1.1"></div>
+        <div class="field"><label>Port</label><input type="number" id="f-proxy_port" value="{{ config.get('proxy_port','') }}"></div>
+        <div class="field"><label>Username</label><input type="text" id="f-proxy_username" value="{{ config.get('proxy_username','') | e }}"></div>
+        <div class="field"><label>Password</label><div class="pw-wrap"><input type="password" id="f-proxy_password" value="{{ config.get('proxy_password','') | e }}"><button class="pw-toggle" type="button" onclick="togglePw('f-proxy_password',this)">👁</button></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-title">🏢 Business Info</div>
+    <div class="section-body">
+      <div class="form-grid">
+        <div class="field"><label>Business Name</label><input type="text" id="f-business_name" value="{{ config.get('business_name','') | e }}"></div>
+        <div class="field"><label>Contact Number</label><input type="text" id="f-contact_number" value="{{ config.get('contact_number','') | e }}"></div>
+        <div class="field"><label>Language</label><input type="text" id="f-language" value="{{ config.get('language','') | e }}" placeholder="e.g. Hebrew, English"></div>
+        <div class="field"><label>Response Tone</label><input type="text" id="f-response_tone" value="{{ config.get('response_tone','') | e }}"></div>
+        <div class="field"><label>Website URL</label><input type="url" id="f-website_url" value="{{ config.get('website_url','') | e }}"></div>
+        <div class="field"><label>WhatsApp URL</label><input type="url" id="f-whatsapp_url" value="{{ config.get('whatsapp_url','') | e }}"></div>
+        <div class="field" style="grid-column:span 2"><label>Business Description</label><textarea id="f-business_description" style="min-height:80px">{{ config.get('business_description','') | e }}</textarea></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-title">📊 Google Sheets <span style="font-size:12px;font-weight:400;color:#555">— Optional, alternative to Make.com</span></div>
+    <div class="section-body">
+      <div class="form-grid">
+        <div class="field"><label>Credentials Path</label><input type="text" id="f-sheets_credentials_path" value="{{ config.get('sheets_credentials_path','') | e }}" placeholder="/path/to/service_account.json"></div>
+        <div class="field"><label>Sheet ID</label><input type="text" id="f-sheets_id" value="{{ config.get('sheets_id','') | e }}"></div>
+        <div class="field"><label>Tab Name</label><input type="text" id="f-sheets_tab" value="{{ config.get('sheets_tab','Sheet1') | e }}"></div>
+        <div class="field"><label>Poll Interval (seconds)</label><input type="number" id="f-sheets_poll_interval_seconds" value="{{ config.get('sheets_poll_interval_seconds', 300) }}"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="save-bar">
+  <button id="save-btn" onclick="saveSettings()">Save All Changes</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const CLIENT_ID = {{ client.id | tojson }};
+
+function gv(id) {
+  const el = document.getElementById(id);
+  if (!el) return undefined;
+  if (el.type === 'number') return el.value === '' ? undefined : Number(el.value);
+  return el.value;
+}
+function updateCharCount() {
+  const ta = document.getElementById('f-system_prompt');
+  document.getElementById('char-count').textContent = ta.value.length + ' characters';
+}
+function togglePw(id, btn) {
+  const el = document.getElementById(id);
+  el.type = el.type === 'password' ? 'text' : 'password';
+  btn.textContent = el.type === 'password' ? '👁' : '🙈';
+}
+function showToast(msg, isError) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast' + (isError ? ' error' : '');
+  void t.offsetWidth;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+async function saveSettings() {
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true;
+  const payload = {
+    name: gv('f-name'), port: gv('f-port'), color: gv('f-color'),
+    dir: gv('f-dir'), python: gv('f-python'), entry: gv('f-entry'),
+    max_comments_per_hour: gv('f-max_comments_per_hour'),
+    max_dms_per_hour: gv('f-max_dms_per_hour'),
+    max_comments_per_day: gv('f-max_comments_per_day'),
+    max_session_hours: gv('f-max_session_hours'),
+    min_delay_seconds: gv('f-min_delay_seconds'),
+    max_delay_seconds: gv('f-max_delay_seconds'),
+    max_consecutive_failures: gv('f-max_consecutive_failures'),
+    system_prompt: gv('f-system_prompt'),
+    telegram_bot_token: gv('f-telegram_bot_token'),
+    telegram_chat_id: gv('f-telegram_chat_id'),
+    openai_api_key: gv('f-openai_api_key'),
+    openai_model: gv('f-openai_model'),
+    facebook_email: gv('f-facebook_email'),
+    facebook_password: gv('f-facebook_password'),
+    facebook_profile_name: gv('f-facebook_profile_name'),
+    facebook_cookies_path: gv('f-facebook_cookies_path'),
+    business_name: gv('f-business_name'),
+    business_description: gv('f-business_description'),
+    response_tone: gv('f-response_tone'),
+    contact_number: gv('f-contact_number'),
+    language: gv('f-language'),
+    website_url: gv('f-website_url'),
+    whatsapp_url: gv('f-whatsapp_url'),
+    proxy_host: gv('f-proxy_host'), proxy_port: gv('f-proxy_port'),
+    proxy_username: gv('f-proxy_username'), proxy_password: gv('f-proxy_password'),
+    sheets_credentials_path: gv('f-sheets_credentials_path'),
+    sheets_id: gv('f-sheets_id'), sheets_tab: gv('f-sheets_tab'),
+    sheets_poll_interval_seconds: gv('f-sheets_poll_interval_seconds'),
+  };
+  try {
+    const res = await fetch(`/api/clients/${CLIENT_ID}/settings`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    data.ok ? showToast('✓ Settings saved.') : showToast(data.error || 'Save failed.', true);
+  } catch (e) { showToast('Network error.', true); }
+  btn.disabled = false;
+}
+</script>
+</body>
+</html>
