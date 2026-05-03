@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import tempfile
 import threading
 from datetime import datetime, timedelta
 
@@ -122,8 +123,13 @@ def _find_client(client_id: str) -> dict:
 
 
 def save_clients(clients: list):
-    with open(CLIENTS_PATH, "w", encoding="utf-8") as f:
-        json.dump(clients, f, indent=2, ensure_ascii=False)
+    dir_ = os.path.dirname(CLIENTS_PATH)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=dir_, delete=False, suffix=".tmp"
+    ) as tmp:
+        json.dump(clients, tmp, indent=2, ensure_ascii=False)
+        tmp_path = tmp.name
+    os.replace(tmp_path, CLIENTS_PATH)
 
 
 CONFIG_FIELDS = [
