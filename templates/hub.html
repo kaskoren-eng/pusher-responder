@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pusher Agent Hub</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f0f2f5;
+    color: #1c1e21;
+    min-height: 100vh;
+  }
+
+  /* ── Header ── */
+  header {
+    background: #1877f2;
+    color: white;
+    padding: 16px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 2px 6px rgba(0,0,0,.2);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  header h1 { font-size: 18px; font-weight: 700; letter-spacing: -.2px; }
+  #hub-status { font-size: 13px; opacity: .85; }
+
+  /* ── Container ── */
+  .container { max-width: 1200px; margin: 0 auto; padding: 28px 20px; }
+
+  /* ── Client grid ── */
+  #client-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 20px;
+  }
+
+  /* ── Client card ── */
+  .client-card {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.08);
+    overflow: hidden;
+    cursor: pointer;
+    transition: box-shadow .15s, transform .15s;
+  }
+  .client-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.13); transform: translateY(-2px); }
+
+  .card-header {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid #f0f2f5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .card-title { display: flex; align-items: center; gap: 9px; }
+  .card-title strong { font-size: 15px; font-weight: 700; }
+  .card-port { font-size: 12px; color: #65676b; font-family: monospace; }
+
+  .status-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: background .3s;
+  }
+  .status-label {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 20px;
+    background: #e8f5e9;
+    color: #2e7d32;
+  }
+  .status-label.offline { background: #ffebee; color: #c62828; }
+
+  .card-stats {
+    padding: 12px 18px;
+    display: flex;
+    gap: 14px;
+    font-size: 13px;
+    border-bottom: 1px solid #f0f2f5;
+  }
+  .stat-pill { font-weight: 600; }
+  .stat-pill.green  { color: #2e7d32; }
+  .stat-pill.orange { color: #e65100; }
+  .stat-pill.red    { color: #c62828; }
+  .stat-pill span   { font-weight: 400; color: #65676b; }
+
+  /* ── Onboarding progress bar ── */
+  .card-onboarding {
+    padding: 10px 18px;
+    border-bottom: 1px solid #f0f2f5;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: #65676b;
+  }
+  .progress-bar-wrap {
+    flex: 1;
+    height: 6px;
+    background: #e4e6eb;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: #4caf50;
+    transition: width .4s;
+  }
+  .progress-label { white-space: nowrap; }
+
+  /* ── Card actions ── */
+  .card-actions {
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    border: none;
+    border-radius: 7px;
+    padding: 7px 16px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    transition: opacity .15s, transform .1s;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .38; cursor: not-allowed; }
+  .btn-start { background: #e8f5e9; color: #2e7d32; }
+  .btn-stop  { background: #ffebee; color: #c62828; }
+  .btn-logs  { background: #e3f2fd; color: #1565c0; }
+  .btn-onboard { background: #f3e5f5; color: #6a1b9a; }
+  .external-tag { font-size: 11px; color: #65676b; margin-left: auto; }
+
+  /* ── Empty state ── */
+  .empty-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 60px 20px;
+    color: #65676b;
+    font-size: 15px;
+  }
+
+  /* ── Modal base ── */
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.48);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .modal.hidden { display: none; }
+
+  .modal-box {
+    background: white;
+    border-radius: 14px;
+    width: 100%;
+    max-width: 980px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 40px rgba(0,0,0,.22);
+    overflow: hidden;
+  }
+  .modal-header {
+    padding: 20px 24px 16px;
+    border-bottom: 1px solid #e4e6eb;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .modal-header h2 { font-size: 17px; font-weight: 700; }
+  .modal-close {
+    background: #f0f2f5;
+    border: none;
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #65676b;
+    flex-shrink: 0;
+  }
+  .modal-close:hover { background: #e4e6eb; }
+  .modal-body { overflow-y: auto; padding: 20px 24px; flex: 1; }
+
+  /* ── Log table ── */
+  .log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .log-table th {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 2px solid #e4e6eb;
+    color: #65676b;
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    white-space: nowrap;
+  }
+  .log-table td {
+    padding: 9px 10px;
+    border-bottom: 1px solid #f0f2f5;
+    vertical-align: top;
+  }
+  .log-table tr:hover td { background: #f7f8fa; }
+  .log-table .cell-content {
+    max-width: 200px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .log-table .cell-link a { color: #1877f2; text-decoration: none; font-size: 12px; }
+  .log-table .cell-link a:hover { text-decoration: underline; }
+  .log-table .ts { white-space: nowrap; color: #65676b; font-size: 12px; }
+  .no-rows { text-align: center; color: #65676b; padding: 40px; font-size: 14px; }
+
+  /* ── Status badges ── */
+  .badge {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-transform: uppercase;
+    letter-spacing: .3px;
+  }
+  .badge-commented { background: #e8f5e9; color: #2e7d32; }
+  .badge-skipped   { background: #fff3e0; color: #e65100; }
+  .badge-declined  { background: #f5f5f5; color: #65676b; }
+  .badge-error     { background: #ffebee; color: #c62828; }
+  .badge-invalid   { background: #f5f5f5; color: #65676b; }
+
+  /* ── Onboarding modal ── */
+  .onboard-header-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .onboard-progress-big {
+    flex: 1;
+    min-width: 180px;
+    height: 10px;
+    background: #e4e6eb;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .onboard-progress-big-fill {
+    height: 100%;
+    background: #4caf50;
+    border-radius: 6px;
+    transition: width .4s;
+  }
+  .onboard-count { font-size: 14px; font-weight: 700; color: #2e7d32; white-space: nowrap; }
+
+  .onboard-section { margin-bottom: 20px; }
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    padding: 10px 14px;
+    background: #f7f8fa;
+    border-radius: 8px;
+    border: 1px solid #e4e6eb;
+    user-select: none;
+  }
+  .section-header:hover { background: #eef0f3; }
+  .section-title {
+    font-weight: 700;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-check { color: #2e7d32; font-size: 15px; }
+  .section-meta { display: flex; align-items: center; gap: 10px; }
+  .section-count { font-size: 12px; color: #65676b; }
+  .btn-mark-section {
+    font-size: 11px;
+    padding: 3px 10px;
+    background: #e8f5e9;
+    color: #2e7d32;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .btn-mark-section:hover { background: #c8e6c9; }
+  .section-toggle { font-size: 12px; color: #65676b; }
+
+  .section-steps {
+    padding: 10px 14px 4px;
+    border: 1px solid #e4e6eb;
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    background: white;
+  }
+  .section-steps.collapsed { display: none; }
+
+  .step-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px solid #f5f5f5;
+  }
+  .step-row:last-child { border-bottom: none; }
+  .step-row input[type="checkbox"] {
+    margin-top: 2px;
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: #1877f2;
+    flex-shrink: 0;
+  }
+  .step-label {
+    font-size: 13px;
+    line-height: 1.45;
+    cursor: pointer;
+    color: #1c1e21;
+  }
+  .step-label.done { color: #65676b; text-decoration: line-through; }
+
+.btn-add-client {
+  background: white; color: #1877f2; border: none; padding: 7px 16px;
+  border-radius: 7px; font-weight: 700; font-size: 13px;
+  text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.btn-add-client:hover { background: #e8f0fe; }
+.btn-settings { background: #e8f0fe; color: #1565c0; }
+.add-client-card {
+  border: 2px dashed #d4d8de; border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; min-height: 180px; color: #bcc0c4;
+  text-decoration: none; cursor: pointer; transition: border-color .2s, color .2s;
+}
+.add-client-card:hover { border-color: #1877f2; color: #1877f2; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Pusher Agent Hub</h1>
+  <div style="display:flex;align-items:center;gap:14px">
+    <span id="hub-status">Loading...</span>
+    <a href="/clients/new" class="btn-add-client">+ Add Client</a>
+  </div>
+</header>
+
+<div class="container">
+  <div id="client-grid">
+    <div class="empty-state">Loading agents...</div>
+  </div>
+</div>
+
+<!-- ── Log modal ── -->
+<div id="log-modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 id="log-modal-title">Activity Log</h2>
+      <button class="modal-close" onclick="closeModal('log-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="log-content"><p class="no-rows">Loading...</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Onboarding modal ── -->
+<div id="onboard-modal" class="modal hidden">
+  <div class="modal-box" style="max-width:680px">
+    <div class="modal-header">
+      <h2 id="onboard-modal-title">Onboarding Checklist</h2>
+      <button class="modal-close" onclick="closeModal('onboard-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="onboard-header-row">
+        <div class="onboard-progress-big">
+          <div class="onboard-progress-big-fill" id="onboard-progress-fill" style="width:0%"></div>
+        </div>
+        <span class="onboard-count" id="onboard-count">0 / 0</span>
+      </div>
+      <div id="onboard-sections"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let _currentOnboardClient = null;
+  let _pollTimer = null;
+
+  // ── Render cards ────────────────────────────────────────────────────────────
+
+  function renderCards(clients) {
+    const grid = document.getElementById('client-grid');
+    if (!clients.length) {
+      grid.innerHTML = '<div class="empty-state">No clients configured in clients.json</div>';
+      return;
+    }
+    grid.innerHTML = clients.map(renderCard).join('') +
+  `<a href="/clients/new" class="add-client-card">
+    <span style="font-size:28px;margin-bottom:6px">＋</span>
+    <span style="font-weight:700;font-size:13px">Add New Client</span>
+  </a>`;
+  }
+
+  function renderCard(c) {
+    const online   = c.online;
+    const running  = c.running;
+    const dotColor = online ? '#4caf50' : '#f44336';
+    const startOff = (running || online) ? 'disabled' : '';
+    const stopOff  = (!running) ? 'disabled' : '';
+    const ob = c.onboarding;
+    const pct = ob.total > 0 ? Math.round(ob.done / ob.total * 100) : 0;
+    const barColor = pct === 100 ? '#4caf50' : (pct > 50 ? '#ff9800' : '#1877f2');
+    const externalTag = (online && !running)
+      ? '<span class="external-tag">External process</span>' : '';
+
+    return `
+    <div class="client-card" data-id="${c.id}">
+      <div class="card-header">
+        <div class="card-title">
+          <span class="status-dot" style="background:${dotColor}"></span>
+          <strong>${esc(c.name)}</strong>
+          <span class="status-label ${online ? '' : 'offline'}">${online ? 'Online' : 'Offline'}</span>
+        </div>
+        <span class="card-port">:${c.port}</span>
+      </div>
+
+      <div class="card-stats">
+        <span class="stat-pill green">${c.stats.commented} <span>commented</span></span>
+        <span class="stat-pill orange">${c.stats.skipped} <span>skipped</span></span>
+        <span class="stat-pill red">${c.stats.error} <span>errors</span></span>
+      </div>
+
+      <div class="card-onboarding">
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-fill" style="width:${pct}%;background:${barColor}"></div>
+        </div>
+        <span class="progress-label">${ob.done}/${ob.total} setup steps</span>
+      </div>
+
+      <div class="card-actions" onclick="event.stopPropagation()">
+        <button class="btn btn-start" ${startOff}
+          onclick="doAction('${c.id}','start')">Start</button>
+        <button class="btn btn-stop" ${stopOff}
+          onclick="doAction('${c.id}','stop')">Stop</button>
+        <button class="btn btn-logs"
+          onclick="openLogs('${c.id}','${esc(c.name)}')">Logs</button>
+        <button class="btn btn-onboard"
+          onclick="openOnboarding('${c.id}','${esc(c.name)}')">Onboarding</button>
+        <a class="btn btn-settings" href="/clients/${c.id}/settings">⚙ Settings</a>
+        ${externalTag}
+      </div>
+    </div>`;
+  }
+
+  function updateHeader(clients) {
+    const online = clients.filter(c => c.online).length;
+    document.getElementById('hub-status').textContent =
+      `${online} / ${clients.length} online  ·  ${new Date().toLocaleTimeString()}`;
+  }
+
+  // ── Poll ────────────────────────────────────────────────────────────────────
+
+  async function pollClients() {
+    try {
+      const res = await fetch('/api/clients');
+      if (!res.ok) throw new Error(res.status);
+      const clients = await res.json();
+      renderCards(clients);
+      updateHeader(clients);
+    } catch (e) {
+      document.getElementById('hub-status').textContent = 'Connection error — retrying...';
+    }
+  }
+
+  pollClients();
+  _pollTimer = setInterval(pollClients, 15000);
+
+  // ── Start / Stop ────────────────────────────────────────────────────────────
+
+  async function doAction(clientId, action) {
+    const card = document.querySelector(`.client-card[data-id="${clientId}"]`);
+    const btn  = event.currentTarget;
+    btn.disabled = true;
+    btn.textContent = action === 'start' ? 'Starting…' : 'Stopping…';
+    try {
+      await fetch(`/api/clients/${clientId}/${action}`, { method: 'POST' });
+    } catch (e) { /* silently ignore; re-poll will reflect reality */ }
+    // Give Flask a moment to bind the port, then re-poll
+    await new Promise(r => setTimeout(r, 1500));
+    await pollClients();
+  }
+
+  // ── Log modal ───────────────────────────────────────────────────────────────
+
+  async function openLogs(clientId, name) {
+    document.getElementById('log-modal-title').textContent = name + ' — Activity Log';
+    document.getElementById('log-content').innerHTML = '<p class="no-rows">Loading…</p>';
+    showModal('log-modal');
+    try {
+      const res = await fetch(`/api/clients/${clientId}/logs?limit=50`);
+      const rows = await res.json();
+      document.getElementById('log-content').innerHTML = renderLogTable(rows);
+    } catch (e) {
+      document.getElementById('log-content').innerHTML =
+        '<p class="no-rows" style="color:#c62828">Failed to load logs.</p>';
+    }
+  }
+
+  function renderLogTable(rows) {
+    if (!rows.length) return '<p class="no-rows">No activity yet.</p>';
+    const trs = rows.map(r => {
+      const status   = r.status || 'unknown';
+      const content  = r.status === 'error' ? (r.error_text || '') : (r.comment_text || '');
+      const postSnip = (r.post_content || '').slice(0, 120);
+      const link     = r.post_url
+        ? `<a href="${esc(r.post_url)}" target="_blank" rel="noopener">Open</a>` : '—';
+      return `<tr>
+        <td class="ts">${(r.received_at || '').slice(0,16)}</td>
+        <td>${esc(r.author_name || '—')}</td>
+        <td>${esc(r.group_name || '—')}</td>
+        <td><span class="badge badge-${status}">${status}</span></td>
+        <td><div class="cell-content">${esc(postSnip)}</div></td>
+        <td><div class="cell-content">${esc(content)}</div></td>
+        <td class="cell-link">${link}</td>
+      </tr>`;
+    }).join('');
+    return `<table class="log-table">
+      <thead><tr>
+        <th>Time</th><th>Author</th><th>Group</th><th>Status</th>
+        <th>Post</th><th>Comment / Error</th><th>Link</th>
+      </tr></thead>
+      <tbody>${trs}</tbody>
+    </table>`;
+  }
+
+  // ── Onboarding modal ─────────────────────────────────────────────────────────
+
+  async function openOnboarding(clientId, name) {
+    _currentOnboardClient = clientId;
+    document.getElementById('onboard-modal-title').textContent = name + ' — Onboarding Checklist';
+    document.getElementById('onboard-sections').innerHTML = '<p class="no-rows">Loading…</p>';
+    showModal('onboard-modal');
+    await refreshOnboarding(clientId);
+  }
+
+  async function refreshOnboarding(clientId) {
+    const res = await fetch(`/api/clients/${clientId}/onboarding`);
+    const data = await res.json();
+    const pct = data.total > 0 ? Math.round(data.done_count / data.total * 100) : 0;
+
+    document.getElementById('onboard-progress-fill').style.width = pct + '%';
+    document.getElementById('onboard-count').textContent =
+      `${data.done_count} / ${data.total} complete (${pct}%)`;
+
+    const container = document.getElementById('onboard-sections');
+    container.innerHTML = data.sections.map((sec, si) => {
+      const sectionDone = sec.done;
+      const doneInSection = sec.steps.filter(s => s.done).length;
+      const totalInSection = sec.steps.length;
+      const allPending = doneInSection < totalInSection;
+
+      const steps = sec.steps.map(step => `
+        <div class="step-row">
+          <input type="checkbox" id="step-${step.id}" ${step.done ? 'checked' : ''}
+            onchange="toggleStep('${step.id}', this.checked)">
+          <label class="step-label ${step.done ? 'done' : ''}" for="step-${step.id}">
+            ${esc(step.label)}
+          </label>
+        </div>`).join('');
+
+      const markLabel = allPending ? 'Mark all done' : 'Unmark all';
+      const markDone  = allPending ? 'true' : 'false';
+
+      return `
+      <div class="onboard-section">
+        <div class="section-header" onclick="toggleSection(this)">
+          <div class="section-title">
+            ${sectionDone ? '<span class="section-check">✓</span>' : ''}
+            ${esc(sec.section)}
+          </div>
+          <div class="section-meta">
+            <span class="section-count">${doneInSection}/${totalInSection}</span>
+            <button class="btn-mark-section" onclick="event.stopPropagation();markSection('${esc(sec.section)}',${markDone})">${markLabel}</button>
+            <span class="section-toggle">▾</span>
+          </div>
+        </div>
+        <div class="section-steps ${sectionDone ? 'collapsed' : ''}" data-section="${si}">
+          ${steps}
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  async function toggleStep(stepId, done) {
+    await fetch(`/api/clients/${_currentOnboardClient}/onboarding/${stepId}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({done})
+    });
+    await refreshOnboarding(_currentOnboardClient);
+    // Update progress bar on cards too
+    pollClients();
+  }
+
+  async function markSection(sectionName, done) {
+    await fetch(`/api/clients/${_currentOnboardClient}/onboarding/section`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({section: sectionName, done})
+    });
+    await refreshOnboarding(_currentOnboardClient);
+    pollClients();
+  }
+
+  function toggleSection(header) {
+    const steps = header.nextElementSibling;
+    const arrow = header.querySelector('.section-toggle');
+    const collapsed = steps.classList.toggle('collapsed');
+    arrow.textContent = collapsed ? '▸' : '▾';
+  }
+
+  // ── Modal helpers ───────────────────────────────────────────────────────────
+
+  function showModal(id) {
+    document.getElementById(id).classList.remove('hidden');
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).classList.add('hidden');
+    if (id === 'onboard-modal') _currentOnboardClient = null;
+  }
+
+  document.getElementById('log-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal('log-modal');
+  });
+  document.getElementById('onboard-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal('onboard-modal');
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      closeModal('log-modal');
+      closeModal('onboard-modal');
+    }
+  });
+
+  // ── Util ─────────────────────────────────────────────────────────────────────
+
+  function esc(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+</script>
+</body>
+</html>
