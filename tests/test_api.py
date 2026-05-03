@@ -36,3 +36,20 @@ def test_save_settings_unknown_client(flask_client):
     c, _ = flask_client
     r = c.post("/api/clients/nobody/settings", json={}, content_type="application/json")
     assert r.status_code == 404
+
+def test_save_settings_preserves_existing_config_keys(flask_client):
+    c, tmp_path = flask_client
+    # Pre-populate pusher_config.json with an existing key
+    existing_config = {"telegram_chat_id": "existing-chat-123", "openai_model": "gpt-4o"}
+    (tmp_path / "pusher_config.json").write_text(json.dumps(existing_config))
+    # POST only a new key
+    r = c.post("/api/clients/test_client/settings",
+               json={"openai_api_key": "sk-new"},
+               content_type="application/json")
+    assert r.status_code == 200
+    config = json.loads((tmp_path / "pusher_config.json").read_text())
+    # Existing key must still be there
+    assert config["telegram_chat_id"] == "existing-chat-123"
+    assert config["openai_model"] == "gpt-4o"
+    # New key must be added
+    assert config["openai_api_key"] == "sk-new"

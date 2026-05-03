@@ -417,7 +417,6 @@ def save_client_settings(client_id):
     for field in CLIENT_FIELDS:
         if field in data:
             client[field] = data[field]
-    save_clients(clients)
 
     client_dir = client["dir"]
     config_path = os.path.join(client_dir, "pusher_config.json")
@@ -429,15 +428,25 @@ def save_client_settings(client_id):
         if field in data:
             config[field] = data[field]
     os.makedirs(client_dir, exist_ok=True)
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=client_dir, delete=False, suffix=".tmp"
+    ) as tmp:
+        json.dump(config, tmp, indent=2, ensure_ascii=False)
+        tmp_path = tmp.name
+    os.replace(tmp_path, config_path)
 
     if "system_prompt" in data:
         prompt_dir = os.path.join(client_dir, "prompts")
         os.makedirs(prompt_dir, exist_ok=True)
-        with open(os.path.join(prompt_dir, "system_prompt.txt"), "w", encoding="utf-8") as f:
-            f.write(data["system_prompt"])
+        prompt_path = os.path.join(prompt_dir, "system_prompt.txt")
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=prompt_dir, delete=False, suffix=".tmp"
+        ) as tmp:
+            tmp.write(data["system_prompt"])
+            tmp_path = tmp.name
+        os.replace(tmp_path, prompt_path)
 
+    save_clients(clients)
     return jsonify({"ok": True})
 
 
