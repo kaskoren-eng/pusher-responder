@@ -53,3 +53,21 @@ def test_save_settings_preserves_existing_config_keys(flask_client):
     assert config["openai_model"] == "gpt-4o"
     # New key must be added
     assert config["openai_api_key"] == "sk-new"
+
+def test_create_client(flask_client, tmp_path):
+    c, _ = flask_client
+    new_dir = str(tmp_path / "new_agent")
+    r = c.post("/api/clients",
+               json={"name": "Brand New", "port": 5002, "color": "#e91e63",
+                     "dir": new_dir, "python": "python", "entry": "webhook_listener.py",
+                     "openai_api_key": "sk-new", "system_prompt": "Be helpful."},
+               content_type="application/json")
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["ok"] is True and "id" in body
+    config = json.loads(open(os.path.join(new_dir, "pusher_config.json")).read())
+    assert config["openai_api_key"] == "sk-new"
+    prompt = open(os.path.join(new_dir, "prompts", "system_prompt.txt")).read()
+    assert prompt == "Be helpful."
+    clients_data = json.loads(open(ds.CLIENTS_PATH).read())
+    assert any(c_["name"] == "Brand New" for c_ in clients_data)

@@ -406,6 +406,58 @@ def new_client_page():
     return render_template("wizard.html")
 
 
+@app.route("/api/clients", methods=["POST"])
+def create_client():
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "name is required"}), 400
+    if not data.get("port"):
+        return jsonify({"error": "port is required"}), 400
+    if not data.get("dir"):
+        return jsonify({"error": "dir is required"}), 400
+    if not data.get("python"):
+        return jsonify({"error": "python is required"}), 400
+
+    clients = load_clients()
+    existing_ids = {c["id"] for c in clients}
+    base_id = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "client"
+    client_id, i = base_id, 2
+    while client_id in existing_ids:
+        client_id = f"{base_id}_{i}"; i += 1
+
+    client_dir = data["dir"]
+    os.makedirs(client_dir, exist_ok=True)
+
+    config = {k: v for k, v in data.items() if k in CONFIG_FIELDS}
+    config_path = os.path.join(client_dir, "pusher_config.json")
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=client_dir, delete=False, suffix=".tmp"
+    ) as tmp:
+        json.dump(config, tmp, indent=2, ensure_ascii=False)
+        tmp_path = tmp.name
+    os.replace(tmp_path, config_path)
+
+    prompt_dir = os.path.join(client_dir, "prompts")
+    os.makedirs(prompt_dir, exist_ok=True)
+    prompt_path = os.path.join(prompt_dir, "system_prompt.txt")
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=prompt_dir, delete=False, suffix=".tmp"
+    ) as tmp:
+        tmp.write(data.get("system_prompt") or "")
+        tmp_path = tmp.name
+    os.replace(tmp_path, prompt_path)
+
+    new_client = {
+        "id": client_id, "name": name, "port": int(data["port"]),
+        "color": data.get("color") or "#1877f2", "dir": client_dir,
+        "python": data["python"], "entry": data.get("entry") or "webhook_listener.py",
+    }
+    clients.append(new_client)
+    save_clients(clients)
+    return jsonify({"ok": True, "id": client_id})
+
+
 @app.route("/api/clients/<client_id>/settings", methods=["POST"])
 def save_client_settings(client_id):
     data = request.get_json(silent=True) or {}
