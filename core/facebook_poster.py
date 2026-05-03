@@ -769,21 +769,24 @@ def _save_rate_state(state: dict):
 
 
 def _load_config_limits() -> tuple:
-    """Return (max_comments_per_hour, max_dms_per_hour) from pusher_config.json."""
+    """Return (max_comments_per_hour, max_dms_per_hour, max_comments_per_day, max_session_hours, max_consecutive_failures)."""
     try:
         with open(CONFIG_PATH) as f:
             cfg = json.load(f)
         return (
             cfg.get("max_comments_per_hour", MAX_COMMENTS_PER_HOUR),
             cfg.get("max_dms_per_hour", MAX_DMS_PER_HOUR),
+            cfg.get("max_comments_per_day", MAX_COMMENTS_PER_DAY),
+            cfg.get("max_session_hours", MAX_SESSION_HOURS),
+            cfg.get("max_consecutive_failures", MAX_CONSECUTIVE_FAILURES),
         )
     except Exception:
-        return MAX_COMMENTS_PER_HOUR, MAX_DMS_PER_HOUR
+        return MAX_COMMENTS_PER_HOUR, MAX_DMS_PER_HOUR, MAX_COMMENTS_PER_DAY, MAX_SESSION_HOURS, MAX_CONSECUTIVE_FAILURES
 
 
 def _check_and_record_comment() -> tuple:
     """Returns (allowed: bool, reason: str). Records the comment if allowed."""
-    max_per_hour, _ = _load_config_limits()
+    max_per_hour, _, max_daily, max_sess_hrs, max_consec = _load_config_limits()
     now = time.time()
     with _rate_lock:
         state = _load_rate_state()
@@ -791,15 +794,15 @@ def _check_and_record_comment() -> tuple:
         state["hourly_comments"] = [t for t in state.get("hourly_comments", []) if now - t < 3600]
         state["daily_comments"] = [t for t in state.get("daily_comments", []) if now - t < 86400]
 
-        if state.get("consecutive_failures", 0) >= MAX_CONSECUTIVE_FAILURES:
+        if state.get("consecutive_failures", 0) >= max_consec:
             _save_rate_state(state)
-            return False, f"{MAX_CONSECUTIVE_FAILURES} consecutive failures — manual review required"
+            return False, f"{max_consec} consecutive failures — manual review required"
 
         session_start = state.get("session_start", 0)
-        if session_start and (now - session_start) > MAX_SESSION_HOURS * 3600:
+        if session_start and (now - session_start) > max_sess_hrs * 3600:
             if (now - session_start) < 12 * 3600:
                 _save_rate_state(state)
-                return False, "6-hour operation limit reached — rest required"
+                return False, f"{max_sess_hrs}-hour operation limit reached — rest required"
             else:
                 state["session_start"] = now
 
@@ -807,9 +810,9 @@ def _check_and_record_comment() -> tuple:
             _save_rate_state(state)
             return False, f"Hourly limit reached ({max_per_hour}/hour)"
 
-        if len(state["daily_comments"]) >= MAX_COMMENTS_PER_DAY:
+        if len(state["daily_comments"]) >= max_daily:
             _save_rate_state(state)
-            return False, f"Daily limit reached ({MAX_COMMENTS_PER_DAY}/day)"
+            return False, f"Daily limit reached ({max_daily}/day)"
 
         if not session_start:
             state["session_start"] = now
@@ -821,7 +824,7 @@ def _check_and_record_comment() -> tuple:
 
 def _check_and_record_dm() -> tuple:
     """Returns (allowed: bool, reason: str). Records the DM if allowed."""
-    _, max_dms_per_hour = _load_config_limits()
+    _, max_dms_per_hour, _, _, _ = _load_config_limits()
     now = time.time()
     with _rate_lock:
         state = _load_rate_state()
