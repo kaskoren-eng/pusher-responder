@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add New Client</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0d0d1a; color: #e0e0e0; min-height: 100vh; padding-bottom: 80px; }
+.page-header { background: #111; border-bottom: 1px solid #222; padding: 16px 28px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 10; }
+.back-link { color: #4f8ef7; text-decoration: none; font-size: 14px; }
+.back-link:hover { text-decoration: underline; }
+.page-title { font-size: 17px; font-weight: 700; color: #fff; }
+.container { max-width: 720px; margin: 0 auto; padding: 40px 20px; }
+.progress-wrap { margin-bottom: 32px; }
+.step-labels { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.step-label { font-size: 11px; color: #555; font-weight: 600; text-align: center; flex: 1; transition: color .2s; }
+.step-label.active { color: #4f8ef7; }
+.step-label.done { color: #4caf50; }
+.progress-track { height: 4px; background: #222; border-radius: 2px; }
+.progress-fill { height: 100%; background: #4f8ef7; border-radius: 2px; transition: width .3s; }
+.step-panel { display: none; }
+.step-panel.active { display: block; }
+.step-heading { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+.step-sub { font-size: 14px; color: #666; margin-bottom: 24px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.form-grid.single { grid-template-columns: 1fr; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 12px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: 0.4px; }
+.field input, .field textarea { background: #13132a; border: 1px solid #333; border-radius: 6px; color: #e0e0e0; font-size: 14px; padding: 10px 12px; font-family: inherit; transition: border-color .15s; width: 100%; }
+.field input:focus, .field textarea:focus { outline: none; border-color: #4f8ef7; }
+.field textarea { resize: vertical; min-height: 220px; font-family: monospace; font-size: 13px; line-height: 1.5; }
+.field .hint { font-size: 11px; color: #555; }
+input[type="color"] { padding: 3px; height: 42px; cursor: pointer; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 44px; }
+.pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #555; cursor: pointer; font-size: 14px; padding: 4px; }
+.pw-toggle:hover { color: #aaa; }
+.sub-label { font-size: 11px; font-weight: 700; color: #555; text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 12px; }
+.sub-label:first-child { margin-top: 0; }
+.nav-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #111; border-top: 1px solid #222; padding: 14px 28px; display: flex; align-items: center; justify-content: space-between; z-index: 20; }
+.btn-nav { padding: 9px 22px; border-radius: 8px; border: none; font-size: 14px; font-weight: 700; cursor: pointer; transition: opacity .15s; }
+.btn-back { background: #1a1a2e; color: #888; }
+.btn-back:hover { color: #ccc; }
+.btn-next { background: #4f8ef7; color: #fff; }
+.btn-next:hover { opacity: .88; }
+.btn-skip { background: none; border: none; color: #555; font-size: 13px; cursor: pointer; padding: 9px 14px; }
+.btn-skip:hover { color: #aaa; }
+.btn-finish { background: #4caf50; color: #fff; }
+.step-counter { font-size: 13px; color: #555; }
+.error-msg { color: #ef5350; font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<div class="page-header">
+  <a href="/" class="back-link">← Hub</a>
+  <span style="color:#333">·</span>
+  <span class="page-title">Add New Client</span>
+</div>
+
+<div class="container">
+  <div class="progress-wrap">
+    <div class="step-labels">
+      <div class="step-label active" id="lbl-1">1. Basic Info</div>
+      <div class="step-label" id="lbl-2">2. Credentials</div>
+      <div class="step-label" id="lbl-3">3. Proxy</div>
+      <div class="step-label" id="lbl-4">4. Business Info</div>
+      <div class="step-label" id="lbl-5">5. Prompt &amp; Limits</div>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:20%"></div></div>
+  </div>
+
+  <!-- Step 1 -->
+  <div class="step-panel active" id="step-1">
+    <div class="step-heading">Basic Info</div>
+    <div class="step-sub">Name the client and configure where the agent lives.</div>
+    <div class="form-grid">
+      <div class="field"><label for="w-name">Client Name *</label><input type="text" id="w-name" placeholder="e.g. Acme Corp"></div>
+      <div class="field"><label for="w-port">Port *</label><input type="number" id="w-port" placeholder="e.g. 5001" min="1024" max="65535"></div>
+      <div class="field"><label for="w-color">Color</label><input type="color" id="w-color" value="#1877f2"></div>
+      <div class="field"><label for="w-entry">Entry Script</label><input type="text" id="w-entry" value="webhook_listener.py"></div>
+      <div class="field" style="grid-column:span 2"><label for="w-dir">Working Directory *</label><input type="text" id="w-dir" placeholder="C:\clients\acme"><span class="hint">Full path — pusher_config.json and prompts/ will be created here</span></div>
+      <div class="field" style="grid-column:span 2"><label for="w-python">Python Executable *</label><input type="text" id="w-python" placeholder="C:\clients\acme\.venv\Scripts\python.exe"></div>
+    </div>
+    <div class="error-msg" id="err-1" style="display:none"></div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step-panel" id="step-2">
+    <div class="step-heading">Credentials</div>
+    <div class="step-sub">Facebook, OpenAI, and Telegram — all required for the agent to function.</div>
+    <div class="sub-label">Facebook</div>
+    <div class="form-grid" style="margin-bottom:20px">
+      <div class="field"><label for="w-fb-email">Email</label><input type="email" id="w-fb-email"></div>
+      <div class="field"><label for="w-fb-password">Password</label><div class="pw-wrap"><input type="password" id="w-fb-password"><button class="pw-toggle" type="button" onclick="togglePw('w-fb-password',this)" aria-label="Show password">👁</button></div></div>
+      <div class="field"><label for="w-fb-profile">Profile Name</label><input type="text" id="w-fb-profile" placeholder="e.g. Adelina"></div>
+      <div class="field"><label for="w-fb-cookies">Cookies Path</label><input type="text" id="w-fb-cookies" placeholder="C:\tmp\chrome-profile"></div>
+    </div>
+    <div class="sub-label">OpenAI</div>
+    <div class="form-grid" style="margin-bottom:20px">
+      <div class="field"><label for="w-oai-key">API Key</label><div class="pw-wrap"><input type="password" id="w-oai-key" placeholder="sk-proj-..."><button class="pw-toggle" type="button" onclick="togglePw('w-oai-key',this)" aria-label="Show API key">👁</button></div></div>
+      <div class="field"><label for="w-oai-model">Model</label><input type="text" id="w-oai-model" value="gpt-4o-mini"></div>
+    </div>
+    <div class="sub-label">Telegram</div>
+    <div class="form-grid">
+      <div class="field"><label for="w-tg-token">Bot Token</label><div class="pw-wrap"><input type="password" id="w-tg-token"><button class="pw-toggle" type="button" onclick="togglePw('w-tg-token',this)" aria-label="Show bot token">👁</button></div></div>
+      <div class="field"><label for="w-tg-chatid">Chat ID</label><input type="text" id="w-tg-chatid"></div>
+    </div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step-panel" id="step-3">
+    <div class="step-heading">Proxy</div>
+    <div class="step-sub">Optional. Leave blank or click Skip to use a direct connection.</div>
+    <div class="form-grid">
+      <div class="field"><label for="w-proxy-host">Host</label><input type="text" id="w-proxy-host" placeholder="192.168.1.1"></div>
+      <div class="field"><label for="w-proxy-port">Port</label><input type="number" id="w-proxy-port"></div>
+      <div class="field"><label for="w-proxy-user">Username</label><input type="text" id="w-proxy-user"></div>
+      <div class="field"><label for="w-proxy-pass">Password</label><div class="pw-wrap"><input type="password" id="w-proxy-pass"><button class="pw-toggle" type="button" onclick="togglePw('w-proxy-pass',this)" aria-label="Show proxy password">👁</button></div></div>
+    </div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step-panel" id="step-4">
+    <div class="step-heading">Business Info</div>
+    <div class="step-sub">Describe the client's business so the AI generates relevant responses.</div>
+    <div class="form-grid">
+      <div class="field"><label for="w-biz-name">Business Name</label><input type="text" id="w-biz-name"></div>
+      <div class="field"><label for="w-biz-contact">Contact Number</label><input type="text" id="w-biz-contact" placeholder="WhatsApp number"></div>
+      <div class="field"><label for="w-biz-lang">Language</label><input type="text" id="w-biz-lang" placeholder="e.g. Hebrew, English"></div>
+      <div class="field"><label for="w-biz-tone">Response Tone</label><input type="text" id="w-biz-tone" placeholder="e.g. professional and friendly"></div>
+      <div class="field"><label for="w-biz-website">Website URL</label><input type="url" id="w-biz-website" placeholder="https://yoursite.com"></div>
+      <div class="field"><label for="w-biz-whatsapp">WhatsApp URL</label><input type="url" id="w-biz-whatsapp" placeholder="https://wa.me/..."></div>
+      <div class="field" style="grid-column:span 2"><label for="w-biz-desc">Business Description</label><textarea id="w-biz-desc" style="min-height:80px" placeholder="2-5 sentences describing the business..."></textarea></div>
+    </div>
+  </div>
+
+  <!-- Step 5 -->
+  <div class="step-panel" id="step-5">
+    <div class="step-heading">System Prompt &amp; Limits</div>
+    <div class="step-sub">Define the agent's behavior and set safe rate limits.</div>
+    <div class="sub-label">System Prompt</div>
+    <div class="form-grid single" style="margin-bottom:24px">
+      <div class="field"><textarea id="w-prompt" placeholder="Define: which posts to respond to, response structure, tone, links to include, and when to return NO_RESPONSE."></textarea></div>
+    </div>
+    <div class="sub-label">Rate Limits</div>
+    <div class="form-grid">
+      <div class="field"><label for="w-max-comments-hr">Max Comments / Hour</label><input type="number" id="w-max-comments-hr" value="8"></div>
+      <div class="field"><label for="w-max-dms-hr">Max DMs / Hour</label><input type="number" id="w-max-dms-hr" value="5"></div>
+      <div class="field"><label for="w-max-comments-day">Max Comments / Day</label><input type="number" id="w-max-comments-day" value="30"></div>
+      <div class="field"><label for="w-max-session">Max Session Hours</label><input type="number" id="w-max-session" value="6"></div>
+      <div class="field"><label for="w-min-delay">Min Delay (seconds)</label><input type="number" id="w-min-delay" value="240"></div>
+      <div class="field"><label for="w-max-delay">Max Delay (seconds)</label><input type="number" id="w-max-delay" value="560"></div>
+      <div class="field"><label for="w-max-fail">Max Consecutive Failures</label><input type="number" id="w-max-fail" value="3"></div>
+    </div>
+    <div class="error-msg" id="err-5" style="display:none"></div>
+  </div>
+</div>
+
+<div class="nav-bar">
+  <button class="btn-nav btn-back" id="btn-back" onclick="goBack()" style="visibility:hidden">← Back</button>
+  <span class="step-counter" id="step-counter">Step 1 of 5</span>
+  <div style="display:flex;gap:10px;align-items:center">
+    <button class="btn-skip" id="btn-skip" onclick="goNext(true)" style="display:none">Skip</button>
+    <button class="btn-nav btn-next" id="btn-next" onclick="goNext()">Next →</button>
+  </div>
+</div>
+
+<script>
+let cur = 1;
+const TOTAL = 5;
+
+function gv(id) {
+  const el = document.getElementById(id);
+  if (!el) return undefined;
+  if (el.type === 'number') return el.value === '' ? undefined : Number(el.value);
+  return el.value.trim();
+}
+function togglePw(id, btn) {
+  const el = document.getElementById(id);
+  el.type = el.type === 'password' ? 'text' : 'password';
+  const isHidden = el.type === 'password';
+  btn.textContent = isHidden ? '👁' : '🙈';
+  btn.setAttribute('aria-label', isHidden ? btn.getAttribute('aria-label').replace('Hide','Show') : btn.getAttribute('aria-label').replace('Show','Hide'));
+}
+function showErr(step, msg) {
+  const el = document.getElementById('err-' + step);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.display = msg ? 'block' : 'none';
+}
+function validate(step) {
+  if (step === 1) {
+    if (!gv('w-name')) return 'Client name is required.';
+    const p = gv('w-port');
+    if (!p || p < 1024 || p > 65535) return 'Enter a valid port (1024–65535).';
+    if (!gv('w-dir')) return 'Working directory is required.';
+    if (!gv('w-python')) return 'Python executable is required.';
+  }
+  return null;
+}
+function updateUI() {
+  document.getElementById('progress-fill').style.width = (cur / TOTAL * 100) + '%';
+  document.getElementById('step-counter').textContent = `Step ${cur} of ${TOTAL}`;
+  for (let i = 1; i <= TOTAL; i++) {
+    document.getElementById('lbl-' + i).className =
+      'step-label' + (i < cur ? ' done' : i === cur ? ' active' : '');
+  }
+  document.getElementById('btn-back').style.visibility = cur > 1 ? 'visible' : 'hidden';
+  document.getElementById('btn-skip').style.display = cur === 3 ? 'inline-block' : 'none';
+  const btn = document.getElementById('btn-next');
+  if (cur === TOTAL) {
+    btn.textContent = 'Create Client';
+    btn.className = 'btn-nav btn-finish';
+    btn.onclick = finish;
+  } else {
+    btn.textContent = 'Next →';
+    btn.className = 'btn-nav btn-next';
+    btn.onclick = () => goNext();
+  }
+}
+function goNext(skip) {
+  if (!skip) {
+    const err = validate(cur);
+    if (err) { showErr(cur, err); return; }
+    showErr(cur, null);
+  }
+  if (cur < TOTAL) {
+    document.getElementById('step-' + cur).classList.remove('active');
+    cur++;
+    document.getElementById('step-' + cur).classList.add('active');
+    updateUI();
+    window.scrollTo(0, 0);
+  }
+}
+function goBack() {
+  if (cur > 1) {
+    document.getElementById('step-' + cur).classList.remove('active');
+    cur--;
+    document.getElementById('step-' + cur).classList.add('active');
+    updateUI();
+    window.scrollTo(0, 0);
+  }
+}
+async function finish() {
+  const btn = document.getElementById('btn-next');
+  btn.disabled = true; btn.textContent = 'Creating…';
+  const payload = {
+    name: gv('w-name'), port: gv('w-port'), color: gv('w-color'),
+    dir: gv('w-dir'), python: gv('w-python'), entry: gv('w-entry') || 'webhook_listener.py',
+    facebook_email: gv('w-fb-email'), facebook_password: gv('w-fb-password'),
+    facebook_profile_name: gv('w-fb-profile'), facebook_cookies_path: gv('w-fb-cookies'),
+    openai_api_key: gv('w-oai-key'), openai_model: gv('w-oai-model') || 'gpt-4o-mini',
+    telegram_bot_token: gv('w-tg-token'), telegram_chat_id: gv('w-tg-chatid'),
+    proxy_host: gv('w-proxy-host'), proxy_port: gv('w-proxy-port'),
+    proxy_username: gv('w-proxy-user'), proxy_password: gv('w-proxy-pass'),
+    business_name: gv('w-biz-name'), business_description: gv('w-biz-desc'),
+    response_tone: gv('w-biz-tone'), contact_number: gv('w-biz-contact'),
+    language: gv('w-biz-lang'), website_url: gv('w-biz-website'),
+    whatsapp_url: gv('w-biz-whatsapp'), system_prompt: gv('w-prompt'),
+    max_comments_per_hour: gv('w-max-comments-hr'), max_dms_per_hour: gv('w-max-dms-hr'),
+    max_comments_per_day: gv('w-max-comments-day'), max_session_hours: gv('w-max-session'),
+    min_delay_seconds: gv('w-min-delay'), max_delay_seconds: gv('w-max-delay'),
+    max_consecutive_failures: gv('w-max-fail'),
+  };
+  try {
+    const res = await fetch('/api/clients', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.ok) { window.location.href = '/'; }
+    else { showErr(5, data.error || 'Failed to create client.'); }
+  } catch (e) { showErr(5, 'Network error.'); }
+  finally { btn.disabled = false; btn.textContent = 'Create Client'; }
+}
+updateUI();
+</script>
+</body>
+</html>
