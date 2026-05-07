@@ -20,11 +20,14 @@ SESSION_PATH = os.path.join(os.path.dirname(__file__), "..", "facebook_session.j
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "pusher_config.json")
 RATE_LIMIT_FILE = os.path.join(os.path.dirname(__file__), "..", "rate_limit_state.json")
 
-CDP_URL = "http://localhost:9222"
-CHROME_PROFILE_DIR = r"C:\tmp\chrome-profile"
+CDP_PORT_DEFAULT = 9222
+# Real Chrome binaries only — we connect via CDP, never use Playwright's bundled browser
 CHROME_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/opt/google/chrome/chrome",
 ]
 MAX_COMMENTS_PER_HOUR = 5    # default — overridden by pusher_config.json
 MAX_COMMENTS_PER_DAY = 30
@@ -61,28 +64,55 @@ PARTICIPATION_MODAL_SIGNALS = [
 MODAL_CHECK_TIMEOUT_MS = 5_000
 
 
-def _ensure_chrome_running() -> tuple:
+def _load_chrome_config() -> tuple:
+    """Return (cdp_port, profile_dir, display) from pusher_config.json."""
+    try:
+        with open(CONFIG_PATH) as f:
+            cfg = json.load(f)
+        port = int(cfg.get("chrome_debug_port", CDP_PORT_DEFAULT))
+        default_profile = f"/tmp/chrome-profile-{port}"
+        profile_dir = cfg.get("chrome_profile_dir") or default_profile
+        display = cfg.get("chrome_display", ":1")
+        return port, profile_dir, display
+    except Exception:
+        return CDP_PORT_DEFAULT, f"/tmp/chrome-profile-{CDP_PORT_DEFAULT}", ":1"
+
+
+def _ensure_chrome_running(cdp_port: int, profile_dir: str, display: str) -> tuple:
     """
-    Check if Chrome CDP is up on port 9222. If not, launch it.
+    Check if Chrome CDP is up on the configured port. If not, launch it.
     Returns (ready: bool, fresh_launch: bool).
     fresh_launch=True means Chrome was just started — caller should run warm-up browsing.
+    Always connects via CDP to a real Chrome binary, never Playwright's bundled browser.
     """
+    cdp_url = f"http://localhost:{cdp_port}"
     try:
-        resp = requests.get(f"{CDP_URL}/json/version", timeout=2)
+        resp = requests.get(f"{cdp_url}/json/version", timeout=2)
         if resp.status_code == 200:
-            print("[Chrome] Already running on port 9222")
+            print(f"[Chrome] Already running on port {cdp_port}")
             return True, False
     except Exception:
         pass
 
-    print("[Chrome] Not running — launching Chrome...")
+    print(f"[Chrome] Not running — launching Chrome on port {cdp_port} (display {display})...")
     chrome_exe = next((p for p in CHROME_PATHS if os.path.exists(p)), None)
     if not chrome_exe:
-        print("[Chrome] ERROR: Chrome not found. Install Google Chrome or update CHROME_PATHS.")
+        print("[Chrome] ERROR: Google Chrome not found. Install Google Chrome and update CHROME_PATHS.")
         return False, False
 
+    env = os.environ.copy()
+    env["DISPLAY"] = display
+
     subprocess.Popen(
-        [chrome_exe, "--remote-debugging-port=9222", f"--user-data-dir={CHROME_PROFILE_DIR}"],
+        [
+            chrome_exe,
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={profile_dir}",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-blink-features=AutomationControlled",
+        ],
+        env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -91,14 +121,14 @@ def _ensure_chrome_running() -> tuple:
     for attempt in range(30):
         time.sleep(0.5)
         try:
-            resp = requests.get(f"{CDP_URL}/json/version", timeout=1)
+            resp = requests.get(f"{cdp_url}/json/version", timeout=1)
             if resp.status_code == 200:
-                print(f"[Chrome] Ready (took {(attempt + 1) * 0.5:.1f}s)")
+                print(f"[Chrome] Ready on port {cdp_port} (took {(attempt + 1) * 0.5:.1f}s)")
                 return True, True  # fresh launch — warm-up needed
         except Exception:
             continue
 
-    print("[Chrome] ERROR: Chrome launched but did not become ready in time")
+    print(f"[Chrome] ERROR: Chrome launched on port {cdp_port} but did not become ready in time")
     return False, False
 
 
@@ -175,14 +205,17 @@ def post_comment_and_dm(post_url: str, comment_text: str, dm_text: str) -> dict:
         result["error"] = reason
         return result
 
-    chrome_ready, fresh_launch = _ensure_chrome_running()
+    cdp_port, profile_dir, display = _load_chrome_config()
+    cdp_url = f"http://localhost:{cdp_port}"
+
+    chrome_ready, fresh_launch = _ensure_chrome_running(cdp_port, profile_dir, display)
     if not chrome_ready:
         result["error"] = "Chrome could not be started — check that Google Chrome is installed"
         return result
 
     with sync_playwright() as p:
         try:
-            browser = p.chromium.connect_over_cdp(CDP_URL)
+            browser = p.chromium.connect_over_cdp(cdp_url)
         except Exception as e:
             result["error"] = f"Could not connect to Chrome on {CDP_URL}: {e}"
             return result
@@ -298,6 +331,85 @@ def _safe_click(page, element, label: str = "element") -> bool:
 # Group membership
 # ---------------------------------------------------------------------------
 
+def _browse_group_page_naturally(page):
+    """
+    Simulate a human landing on a group page and reading it before doing anything.
+    Scrolls through the page, moves the mouse around, and pauses as if reading.
+    """
+    # Initial landing pause — feels like the page just loaded
+    _human_delay(2, 4)
+
+    # Scroll down slowly as if reading the group description / recent posts
+    for _ in range(random.randint(2, 4)):
+        _human_scroll(page)
+        _human_delay(1.2, 2.8)
+
+    # Move mouse to random spots as if scanning the page
+    for _ in range(random.randint(3, 5)):
+        page.mouse.move(
+            random.randint(150, 1100),
+            random.randint(100, 600),
+        )
+        time.sleep(random.uniform(0.2, 0.7))
+
+    # Scroll back up slightly — humans often do this
+    if random.random() < 0.6:
+        page.evaluate("window.scrollBy(0, -150)")
+        _human_delay(0.8, 1.5)
+
+    # Final reading pause before taking any action
+    _human_delay(2, 4)
+
+
+def _handle_join_popup(page):
+    """
+    After clicking Join, a confirmation popup or questions modal may appear.
+    Handle it with human-like timing — read it, then interact naturally.
+    """
+    _human_delay(1.5, 3.0)   # pause as if the popup just appeared and we're reading it
+
+    # Scroll within the modal slightly
+    try:
+        page.evaluate("window.scrollBy(0, 80)")
+        _human_delay(0.5, 1.2)
+    except Exception:
+        pass
+
+    # Move mouse around the modal area as if reading
+    for _ in range(random.randint(2, 4)):
+        page.mouse.move(
+            random.randint(400, 900),
+            random.randint(200, 500),
+        )
+        time.sleep(random.uniform(0.3, 0.8))
+
+    _human_delay(1.0, 2.5)   # pause before deciding to click
+
+    # Confirm / Next / Join button inside the popup
+    popup_confirm_selectors = [
+        "div[role='button']:has-text('Join group')",
+        "div[role='button']:has-text('הצטרף לקבוצה')",
+        "div[role='button']:has-text('Confirm')",
+        "div[role='button']:has-text('אשר')",
+        "div[role='button']:has-text('Next')",
+        "div[role='button']:has-text('הבא')",
+        "button:has-text('Join')",
+        "button:has-text('Confirm')",
+    ]
+
+    for selector in popup_confirm_selectors:
+        try:
+            btn = page.query_selector(selector)
+            if btn and btn.is_visible():
+                _human_delay(0.5, 1.5)   # micro-pause before clicking
+                if _safe_click(page, btn, f"join popup confirm ({selector})"):
+                    print("[Facebook] Join popup confirmed")
+                    _human_delay(2.0, 4.0)
+                    return
+        except Exception:
+            continue
+
+
 def _join_group_from_url(page, post_url: str):
     """Navigate to the group page and click Join if not a member."""
     match = re.search(r"facebook\.com/(groups/[^/]+)", post_url)
@@ -307,7 +419,9 @@ def _join_group_from_url(page, post_url: str):
     group_url = f"https://www.facebook.com/{match.group(1)}/"
     print(f"[Facebook] Checking group membership: {group_url}")
     page.goto(group_url, wait_until="domcontentloaded", timeout=30000)
-    _human_delay(3, 5)
+
+    # Read the group page naturally before doing anything
+    _browse_group_page_naturally(page)
 
     join_selectors = [
         "[aria-label='Join group']",
@@ -320,10 +434,15 @@ def _join_group_from_url(page, post_url: str):
     for selector in join_selectors:
         try:
             btn = page.query_selector(selector)
-            if btn:
+            if btn and btn.is_visible():
+                # Scroll the button into view and pause before clicking
+                btn.scroll_into_view_if_needed()
+                _human_delay(1.0, 2.5)   # hesitation before clicking Join
+
                 print("[Facebook] Joining group...")
                 if _safe_click(page, btn, "Join group button"):
-                    _human_delay(4, 6)
+                    # Handle any popup or questions modal that appears after clicking
+                    _handle_join_popup(page)
                     print("[Facebook] ✅ Join request sent")
                     return
         except Exception:
@@ -344,10 +463,16 @@ def _ensure_group_membership(page, post_url: str):
     for selector in join_selectors:
         try:
             btn = page.query_selector(selector)
-            if btn:
+            if btn and btn.is_visible():
+                # Pause and move mouse naturally before clicking
+                btn.scroll_into_view_if_needed()
+                _human_delay(1.5, 3.0)
+
                 print("[Facebook] Joining group from post page...")
                 if _safe_click(page, btn, "Join group (post page)"):
-                    _human_delay(4, 6)
+                    # Handle the popup with human timing
+                    _handle_join_popup(page)
+                    _human_delay(2, 4)
                     page.goto(post_url, wait_until="domcontentloaded", timeout=30000)
                     _human_delay(4, 6)
                     return

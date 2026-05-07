@@ -141,6 +141,7 @@ CONFIG_FIELDS = [
     "max_comments_per_hour", "max_dms_per_hour", "min_delay_seconds", "max_delay_seconds",
     "max_comments_per_day", "max_session_hours", "max_consecutive_failures",
     "proxy_host", "proxy_port", "proxy_username", "proxy_password",
+    "chrome_debug_port", "chrome_display", "chrome_profile_dir",
     "sheets_credentials_path", "sheets_id", "sheets_tab", "sheets_poll_interval_seconds",
 ]
 
